@@ -321,12 +321,12 @@ class Marca(tk.Canvas):
     """Caixa de seleção arredondada (substitui o Checkbutton)."""
 
     def __init__(self, pai, text="", variable=None, command=None, font=("Segoe UI", 13), fg="#14202E",
-                 cor="#13805A", fundo="#FFFFFF", **_ignorado):
+                 cor="#13805A", fundo="#FFFFFF", alt=30, **_ignorado):
         super().__init__(pai, bg=fundo, highlightthickness=0, bd=0, cursor="hand2")
         self._var = variable if variable is not None else tk.BooleanVar(value=False)
         self._cmd, self._txt, self._cor, self._fg = command, text, cor, fg
         self._fonte = tkfont.Font(font=font)
-        tk.Canvas.configure(self, height=max(30, self._fonte.metrics("linespace") + 8), width=60)
+        tk.Canvas.configure(self, height=max(alt, self._fonte.metrics("linespace") + 6), width=60)
         self._hover = False
         self.bind("<Configure>", lambda e: self._desenha())
         self.bind("<Button-1>", self._clica)
@@ -372,3 +372,54 @@ def botao_generico(pai, **kw):
                   font=kw.get("font") or ("Segoe UI", 10, "bold"), padx=int(kw.get("padx", 14) or 14),
                   pady=int(kw.get("pady", 6) or 6) if not isinstance(kw.get("pady"), tuple) else 6,
                   minw=int((kw.get("width") or 0)) * 8, state=kw.get("state", "normal"))
+
+
+class Colunas:
+    """Uma fileira de cartões lado a lado (mesma altura), com largura proporcional a 'pesos'."""
+
+    def __init__(self, canvas, pesos, margem=18, gap=12, topo=8, ao_medir=None, sombra="#C5CCD8", borda="#E3E8F0", raio=18, pad=10):
+        self.cv, self.pesos, self.margem, self.gap, self.topo = canvas, pesos, margem, gap, topo
+        self.sombra, self.borda, self.raio, self.pad, self.ao_medir = sombra, borda, raio, pad, ao_medir
+        self.itens, self._ag = [], False
+        canvas.bind("<Configure>", lambda e: self.agendar(), add="+")
+
+    def add(self, frame, cor="#FFFFFF"):
+        sh = retangulo_arredondado(self.cv, 0, 0, 10, 10, self.raio, fill=self.sombra, outline="")
+        bg = retangulo_arredondado(self.cv, 0, 0, 10, 10, self.raio, fill=cor, outline=self.borda if cor == "#FFFFFF" else cor)
+        item = self.cv.create_window(0, 0, window=frame, anchor="nw")
+        self.itens.append((item, frame, sh, bg))
+        frame.bind("<Configure>", lambda e: self.agendar(), add="+")
+        self.agendar()
+
+    def recolorir(self, sombra, borda):
+        self.sombra, self.borda = sombra, borda
+        for item, fr, sh, bg in self.itens:
+            self.cv.itemconfigure(sh, fill=sombra)
+
+    def agendar(self):
+        if not self._ag:
+            self._ag = True
+            self.cv.after_idle(self.organizar)
+
+    def organizar(self):
+        self._ag = False
+        try:
+            if not self.cv.winfo_exists() or not self.itens:
+                return
+            n = len(self.itens)
+            util = max(300, self.cv.winfo_width() - 2 * self.margem - (n - 1) * self.gap)
+            soma = float(sum(self.pesos[:n]))
+            h = max(fr.winfo_reqheight() for _, fr, _, _ in self.itens) + 2 * self.pad
+            x, p = float(self.margem), self.pad
+            for (item, fr, sh, bg), peso in zip(self.itens, self.pesos):
+                larg = util * peso / soma
+                self.cv.coords(sh, *_pontos_arredondados(x, self.topo + 3, x + larg, self.topo + h + 3, self.raio))
+                self.cv.coords(bg, *_pontos_arredondados(x, self.topo, x + larg, self.topo + h, self.raio))
+                self.cv.coords(item, x + p, self.topo + p)
+                self.cv.itemconfigure(item, width=larg - 2 * p, height=h - 2 * p)
+                x += larg + self.gap
+            self.cv.tag_lower("fundo")
+            if self.ao_medir:
+                self.ao_medir(self.topo + h + 12)
+        except Exception:
+            pass

@@ -216,13 +216,14 @@ def analisar(linhas, pendentes, vermelhos, adiadas):
 
 # ------------------------------------------------------------------ PDF
 def render_pdf(d, caminho):
+    """Relatório do dia em UMA folha: números, 3 gráficos de rosca, o que melhorar, equipe e as tarefas mais demoradas."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.pdfbase.pdfmetrics import stringWidth
-    from reportlab.graphics.shapes import Drawing, Line, Rect, String
-    from reportlab.platypus import HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.graphics.shapes import Circle, Drawing, Rect, String, Wedge
+    from reportlab.platypus import HRFlowable, KeepInFrame, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     INK = colors.HexColor("#14202E")
     GREY = colors.HexColor("#5B6878")
@@ -230,59 +231,50 @@ def render_pdf(d, caminho):
     TRILHO = colors.HexColor("#EEF1F6")
     PINK = colors.HexColor("#E0246F")
     GREEN = colors.HexColor("#13805A")
-    AMBER = colors.HexColor("#D98A00")
+    AMBER = colors.HexColor("#E0A100")
     RED = colors.HexColor("#C8102E")
+    CINZA = colors.HexColor("#C5CCD8")
     PAPER = colors.HexColor("#F3F5F8")
 
     def cor(v):
         return GREEN if v <= META_MIN else (AMBER if v <= LIMITE_MIN else RED)
 
-    W = A4[0] - 36 * mm
-    base = ParagraphStyle("b", fontName="Helvetica", fontSize=10, leading=14, textColor=INK)
-    small = ParagraphStyle("s", parent=base, fontSize=8.5, leading=11, textColor=GREY)
-    h1 = ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=24, leading=28)
-    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12.5, leading=16, spaceBefore=0, spaceAfter=2)
-    h2k = ParagraphStyle("h2k", parent=h2, keepWithNext=1)
-    smallk = ParagraphStyle("smallk", parent=small, keepWithNext=1, spaceAfter=4)
-    item = ParagraphStyle("i", parent=base, leftIndent=12, bulletIndent=0, spaceAfter=3)
+    M = 14 * mm
+    W = A4[0] - 2 * M
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12, textColor=INK)
+    small = ParagraphStyle("s", parent=base, fontSize=7.8, leading=10, textColor=GREY)
+    h1 = ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=20, leading=23)
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=10.5, leading=13, spaceAfter=3)
+    item = ParagraphStyle("i", parent=base, fontSize=8.6, leading=11, leftIndent=9, bulletIndent=0, spaceAfter=2)
 
     dia = d["dia"]
     titulo = "%s, %d de %s de %d" % (DIAS[dia.weekday()], dia.day, MESES[dia.month - 1], dia.year)
     quem = " · ".join(x for x in [("Loja: " + d["loja"]) if d["loja"] else "", ("Caixa: " + d["caixa"]) if d["caixa"] else ""] if x)
 
-    def secao(titulo, dica=None):
-        """Título de seção com bastante respiro e uma linha fina horizontal separando do bloco anterior."""
-        sp, hr = Spacer(1, 16), HRFlowable(width="100%", thickness=0.6, color=LINE, spaceBefore=0, spaceAfter=10)
-        sp.keepWithNext = hr.keepWithNext = 1          # a linha nunca fica sozinha no fim da página
-        out = [sp, hr, Paragraph(titulo, h2k)]
-        if dica:
-            out.append(Paragraph(dica, smallk))
-        return out
+    def secao(txt):
+        hr = HRFlowable(width="100%", thickness=0.6, color=LINE, spaceBefore=7, spaceAfter=6)
+        hr.keepWithNext = 1
+        return [hr, Paragraph(txt, h2)]
 
-    story = []
-    story.append(Paragraph("Relatório do Caixa", h1))
-    story.append(Paragraph(titulo + (" · " + quem if quem else ""), ParagraphStyle("sub", parent=base, textColor=GREY, spaceBefore=2)))
-    story.append(Spacer(1, 4))
-    story.append(HRFlowable(width=40, thickness=3, color=PINK, spaceBefore=4, spaceAfter=14, hAlign="LEFT"))
+    story = [Paragraph("Relatório do Caixa", h1),
+             Paragraph(titulo + (" · " + quem if quem else ""), ParagraphStyle("sub", parent=base, textColor=GREY)),
+             HRFlowable(width=34, thickness=3, color=PINK, spaceBefore=3, spaceAfter=8, hAlign="LEFT")]
 
-    # indicadores: 4 cartões separados lado a lado
+    # ---- 4 números (cartões separados)
     pct = int(round(100.0 * d["concluidas"] / d["total"])) if d["total"] else 0
-    media_txt = minutos_txt(d["media"]) if d["linhas"] else "-"
-    GAP = 8
+    GAP = 7
     TW = (W - 3 * GAP) / 4.0
 
     def tile(valor, rotulo, cor_v=INK):
-        g = Drawing(TW, 52)
-        g.add(Rect(0, 0, TW, 52, rx=7, ry=7, fillColor=PAPER, strokeColor=None))
-        g.add(String(10, 28, valor, fontName="Helvetica-Bold", fontSize=18, fillColor=cor_v))
-        g.add(String(10, 12, rotulo, fontName="Helvetica", fontSize=7.5, fillColor=GREY))
+        g = Drawing(TW, 44)
+        g.add(Rect(0, 0, TW, 44, rx=7, ry=7, fillColor=PAPER, strokeColor=None))
+        g.add(String(9, 23, valor, fontName="Helvetica-Bold", fontSize=15, fillColor=cor_v))
+        g.add(String(9, 9, rotulo, fontName="Helvetica", fontSize=7, fillColor=GREY))
         return g
-    tiles = [
-        tile("%d de %d" % (d["concluidas"], d["total"]), "tarefas concluídas (%d%%)" % pct, GREEN if pct == 100 else INK),
-        tile(media_txt, "demora média após o horário", cor(d["media"]) if d["linhas"] else INK),
-        tile("%d de %d" % (d["no_prazo"], len(d["linhas"])), "feitas em até %d min" % META_MIN),
-        tile(str(d["vermelhos"]), "chegaram ao aviso vermelho", RED if d["vermelhos"] else INK),
-    ]
+    tiles = [tile("%d de %d" % (d["concluidas"], d["total"]), "tarefas concluídas (%d%%)" % pct, GREEN if pct == 100 else INK),
+             tile(minutos_txt(d["media"]) if d["linhas"] else "-", "demora média", cor(d["media"]) if d["linhas"] else INK),
+             tile("%d de %d" % (d["no_prazo"], len(d["linhas"])), "feitas em até %d min" % META_MIN),
+             tile(str(d["vermelhos"]), "avisos vermelhos", RED if d["vermelhos"] else INK)]
     linha_t = []
     for i, tl in enumerate(tiles):
         linha_t.append(tl)
@@ -292,176 +284,149 @@ def render_pdf(d, caminho):
     t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
     story.append(t)
-    story.append(Spacer(1, 7))
-    story.append(Paragraph("Avisos mostrados: %d · confirmados: %d · pausas &quot;cliente na frente&quot;: %d · adiamentos: %d" %
-                           (d["avisos"], d["confirmados"], d["pausas"], d["adiadas"]), small))
-
+    extra = ["Avisos: %d (confirmados %d)" % (d["avisos"], d["confirmados"]), "pausas: %d" % d["pausas"], "adiamentos: %d" % d["adiadas"]]
     pi = d.get("placar") or {}
     if pi:
-        partes = ["Pontos do dia: %d" % pi.get("pontos", 0), "Nível: %s" % pi.get("nivel", "-"),
-                  "Sequência: %d %s" % (pi.get("sequencia", 0), "dia" if pi.get("sequencia", 0) == 1 else "dias")]
+        extra.append("pontos do dia: %d" % pi.get("pontos", 0))
         if pi.get("meta"):
-            partes.append("Semana: %d de %d pontos" % (pi.get("semana", 0), pi["meta"]))
-        story.append(Paragraph(html.escape(" · ".join(partes)), small))
-
+            extra.append("semana: %d de %d" % (pi.get("semana", 0), pi["meta"]))
     if d["perda_total"]:
-        story.append(Paragraph("Pontos perdidos por demora ou tarefa não feita: %d" % d["perda_total"], small))
+        extra.append("pontos perdidos: %d" % d["perda_total"])
+    story.append(Spacer(1, 5))
+    story.append(Paragraph(" · ".join(extra), small))
 
-    # o que melhorar | pontos fortes (lado a lado)
-    def coluna(titulo_, lista, cor_):
-        itens = [Paragraph(titulo_, h2)] + [Paragraph(html.escape(x), item, bulletText="•") for x in lista]
-        return itens
-    story.append(Spacer(1, 16))
-    story.append(HRFlowable(width="100%", thickness=0.6, color=LINE, spaceBefore=0, spaceAfter=10))
-    if d["fortes"]:
-        colw = (W - 18) / 2.0
-        tb = Table([[coluna("O que precisa melhorar", d["melhorar"], AMBER), "", coluna("Pontos fortes do dia", d["fortes"], GREEN)]],
-                   colWidths=[colw, 18, colw])
+    # ---- 3 gráficos de rosca
+    def rosca(titulo_, partes, centro, centro_rot):
+        """partes: [(rótulo, quantidade, cor)]. Rosca à esquerda, legenda à direita."""
+        cw = (W - 2 * GAP) / 3.0
+        g = Drawing(cw, 112)
+        g.add(Rect(0, 0, cw, 112, rx=8, ry=8, fillColor=PAPER, strokeColor=None))
+        g.add(String(10, 98, titulo_, fontName="Helvetica-Bold", fontSize=8.5, fillColor=INK))
+        cx, cy, r, ri = 40, 48, 33, 21
+        total = float(sum(q for _, q, _ in partes))
+        if total <= 0:
+            g.add(Wedge(cx, cy, r, 0, 359.99, radius1=ri, fillColor=CINZA, strokeColor=None))
+        else:
+            ang = 90.0
+            for _, q, c in partes:
+                if q <= 0:
+                    continue
+                fim = ang - 360.0 * q / total
+                if q == total:
+                    g.add(Wedge(cx, cy, r, 0, 359.99, radius1=ri, fillColor=c, strokeColor=None))
+                else:
+                    g.add(Wedge(cx, cy, r, fim, ang, radius1=ri, fillColor=c, strokeColor=colors.white, strokeWidth=1.2))
+                ang = fim
+        g.add(String(cx, cy - 1, centro, fontName="Helvetica-Bold", fontSize=11, fillColor=INK, textAnchor="middle"))
+        g.add(String(cx, cy - 10, centro_rot, fontName="Helvetica", fontSize=6, fillColor=GREY, textAnchor="middle"))
+        y = 72
+        for rot, q, c in partes:
+            g.add(Rect(86, y - 1, 7, 7, rx=2, ry=2, fillColor=c, strokeColor=None))
+            g.add(String(97, y, "%d  %s" % (q, rot), fontName="Helvetica", fontSize=7.5, fillColor=INK))
+            y -= 15
+        return g
+    leves = sum(1 for l in d["linhas"] if META_MIN < l["atraso"] <= LIMITE_MIN)
+    graves = sum(1 for l in d["linhas"] if l["atraso"] > LIMITE_MIN)
+    pend = len(d["pendentes"])
+    horas_ok = sum(1 for _, v in d["horas"] if v not in (None, -1) and v <= META_MIN)
+    horas_at = sum(1 for _, v in d["horas"] if v not in (None, -1) and v > META_MIN)
+    horas_fa = sum(1 for _, v in d["horas"] if v is None)
+    r1 = rosca("Tarefas do dia", [("feitas", d["concluidas"], GREEN), ("pendentes", max(0, d["total"] - d["concluidas"]), CINZA)],
+               "%d%%" % pct, "concluído")
+    r2 = rosca("Pontualidade", [("no prazo", d["no_prazo"], GREEN), ("atraso leve", leves, AMBER), ("muito atrasadas", graves, RED), ("não feitas", pend, CINZA)],
+               "%d" % len(d["linhas"]), "feitas")
+    r3 = rosca("Caixa de hora em hora", [("na hora", horas_ok, GREEN), ("atrasou", horas_at, AMBER), ("faltou", horas_fa, RED)],
+               "%d" % len(d["horas"]), "conferências")
+    cwid = (W - 2 * GAP) / 3.0
+    tr = Table([[r1, "", r2, "", r3]], colWidths=[cwid, GAP, cwid, GAP, cwid])
+    tr.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+    story.append(Spacer(1, 8))
+    story.append(tr)
+
+    # ---- melhorar | fortes (lado a lado, resumido)
+    def coluna(titulo_, lista):
+        return [Paragraph(titulo_, h2)] + [Paragraph(html.escape(x), item, bulletText="•") for x in lista]
+    story.extend(secao("Resumo do dia"))
+    melhorar = d["melhorar"][:3]
+    fortes = d["fortes"][:2]
+    colw = (W - 16) / 2.0
+    if fortes:
+        tb = Table([[coluna("O que melhorar", melhorar), "", coluna("Pontos fortes", fortes)]], colWidths=[colw, 16, colw])
         tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                                ("LINEBEFORE", (0, 0), (0, 0), 2.5, AMBER), ("LEFTPADDING", (0, 0), (0, 0), 9),
-                                ("LINEBEFORE", (2, 0), (2, 0), 2.5, GREEN), ("LEFTPADDING", (2, 0), (2, 0), 9)]))
+                                ("LINEBEFORE", (0, 0), (0, 0), 2.2, AMBER), ("LEFTPADDING", (0, 0), (0, 0), 8),
+                                ("LINEBEFORE", (2, 0), (2, 0), 2.2, GREEN), ("LEFTPADDING", (2, 0), (2, 0), 8)]))
         story.append(tb)
     else:
-        story.append(KeepTogether(coluna("O que precisa melhorar", d["melhorar"], AMBER)))
+        story.extend(coluna("O que melhorar", melhorar))
 
-    cell = ParagraphStyle("c", parent=base, fontSize=9, leading=11)
-    def tabela(linhas_t, larguras, extra=()):
-        t_ = Table(linhas_t, colWidths=larguras, repeatRows=1)
-        t_.setStyle(TableStyle([
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 8), ("FONTSIZE", (0, 1), (-1, -1), 9),
-            ("TEXTCOLOR", (0, 0), (-1, 0), GREY), ("LINEBELOW", (0, 0), (-1, 0), 0.8, LINE),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ] + list(extra)))
-        return t_
-
+    # ---- equipe (tabela enxuta)
+    cell = ParagraphStyle("c", parent=base, fontSize=8.6, leading=10)
     if d["por_func"]:
-        story.extend(secao("Por funcionário"))
-        lf = [["Funcionário", "Tarefas feitas", "Demora média", "Pontos do dia", "Pontos perdidos"]]
+        story.extend(secao("Equipe"))
+        lf = [["Funcionário", "Tarefas", "Demora média", "Pontos", "Perdidos"]]
         ex = []
-        for i, f in enumerate(d["por_func"], start=1):
+        for i, f in enumerate(d["por_func"][:6], start=1):
             lf.append([Paragraph(html.escape(f["nome"]), cell), str(f["tarefas"]),
                        minutos_txt(f["media"]) if f["media"] is not None else "-", str(f["pontos"]),
                        ("-%d" % f["perdidos"]) if f["perdidos"] else "0"])
             if f["perdidos"]:
                 ex.append(("TEXTCOLOR", (4, i), (4, i), RED))
-        story.append(tabela(lf, [W * 0.32, W * 0.16, W * 0.18, W * 0.17, W * 0.17], ex))
-    if d["perdas"]:
-        story.extend(secao("Pontos perdidos"))
-        lp = [["Tarefa", "Funcionário", "Motivo", "Pontos"]]
-        for nome, quem_, motivo, n_ in d["perdas"]:
-            lp.append([Paragraph(html.escape(nome), cell), Paragraph(html.escape(quem_ or "-"), cell),
-                       Paragraph(html.escape(motivo), cell), "-%d" % n_])
-        story.append(tabela(lp, [W * 0.38, W * 0.22, W * 0.28, W * 0.12], [("TEXTCOLOR", (3, 1), (3, -1), RED)]))
+        te = Table(lf, colWidths=[W * 0.34, W * 0.14, W * 0.2, W * 0.16, W * 0.16], repeatRows=1)
+        te.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 7.5), ("FONTSIZE", (0, 1), (-1, -1), 8.6),
+                                ("TEXTCOLOR", (0, 0), (-1, 0), GREY), ("LINEBELOW", (0, 0), (-1, 0), 0.8, LINE), ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE),
+                                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 3)] + ex))
+        story.append(te)
 
-    # gráfico 1: demora por tarefa (barras finas sobre uma trilha clara, valor à direita)
-    story.extend(secao("Tempo de demora por tarefa", "Verde: até %d min · Amarelo: até %d min · Vermelho: mais que isso ou não feito." % (META_MIN, LIMITE_MIN)))
+    # ---- as mais demoradas (barras finas, só as 6 piores)
     barras = []
     for l in d["linhas"]:
         nome = l["nome"]
-        n_igual = sum(1 for x in d["linhas"] if x["nome"] == nome and x["tipo"] == "conf")
-        if l["tipo"] == "conf" and n_igual > 1:
+        if l["tipo"] == "conf" and sum(1 for x in d["linhas"] if x["nome"] == nome and x["tipo"] == "conf") > 1:
             nome = "%s (%s)" % (nome, hm(l["feito"]))
         barras.append((nome, l["atraso"]))
     barras.sort(key=lambda x: x[1], reverse=True)
-    barras = [(n, None) for n in d["pendentes"]] + barras
-    n_cortadas = 0
-    if len(barras) > 30:            # o gráfico precisa caber numa página
-        n_cortadas = len(barras) - 30
-        barras = barras[:30]
-    if not barras:
-        story.append(Paragraph("Nenhuma tarefa registrada até agora.", base))
-    else:
-        row_h, lab_w, val_w = 20, 170, 58
+    barras = ([(n, None) for n in d["pendentes"]][:3] + barras)[:6]
+    if barras:
+        story.extend(secao("Tarefas mais demoradas / não feitas"))
+        row_h, lab_w, val_w = 16, 160, 56
         area = W - lab_w - val_w
-        maximo = max([v for _, v in barras if v is not None] + [LIMITE_MIN + 5])
-        maximo = min(int(((maximo + 4) // 5) * 5), 60)   # acima de 60 min a barra é cortada
-        alt = row_h * len(barras) + 4
-        g = Drawing(W, alt)
+        mx = max([v for _, v in barras if v is not None] + [LIMITE_MIN + 5])
+        mx = min(int(((mx + 4) // 5) * 5), 60)
+        g = Drawing(W, row_h * len(barras) + 2)
         for i, (nome, v) in enumerate(barras):
-            y = alt - (i + 1) * row_h + 5
+            y = row_h * len(barras) - (i + 1) * row_h + 4
             txt = nome
-            while stringWidth(txt, "Helvetica", 8.5) > lab_w - 12 and len(txt) > 4:
+            while stringWidth(txt, "Helvetica", 8) > lab_w - 12 and len(txt) > 4:
                 txt = txt[:-2]
             if txt != nome:
                 txt = txt.rstrip() + "..."
-            g.add(String(lab_w - 10, y + 2, txt, fontName="Helvetica", fontSize=8.5, fillColor=INK, textAnchor="end"))
-            g.add(Rect(lab_w, y, area, 8, rx=4, ry=4, fillColor=TRILHO, strokeColor=None))
+            g.add(String(lab_w - 8, y + 1.5, txt, fontName="Helvetica", fontSize=8, fillColor=INK, textAnchor="end"))
+            g.add(Rect(lab_w, y, area, 7, rx=3.5, ry=3.5, fillColor=TRILHO, strokeColor=None))
             if v is None:
-                g.add(String(lab_w + area + 8, y + 1.5, "NÃO FEITO", fontName="Helvetica-Bold", fontSize=7.5, fillColor=RED))
+                g.add(String(lab_w + area + 8, y + 1, "NÃO FEITO", fontName="Helvetica-Bold", fontSize=7.2, fillColor=RED))
             else:
-                w = max(8, area * min(v, maximo) / float(maximo))
-                g.add(Rect(lab_w, y, w, 8, rx=4, ry=4, fillColor=cor(v), strokeColor=None))
-                g.add(String(lab_w + area + 8, y + 1.5, "na hora" if v < 1 else minutos_txt(v), fontName="Helvetica-Bold", fontSize=8, fillColor=INK))
+                w_ = max(7, area * min(v, mx) / float(mx))
+                g.add(Rect(lab_w, y, w_, 7, rx=3.5, ry=3.5, fillColor=cor(v), strokeColor=None))
+                g.add(String(lab_w + area + 8, y + 1, "na hora" if v < 1 else minutos_txt(v), fontName="Helvetica-Bold", fontSize=7.8, fillColor=INK))
         story.append(g)
-        if n_cortadas:
-            story.append(Paragraph("(+ %d registros menores não aparecem no gráfico, mas estão na tabela abaixo.)" % n_cortadas, smallk))
-
-    # gráfico 2: caixa por hora (colunas finas, sem linhas de grade)
-    story.extend(secao("Caixa de hora em hora", "Atraso na conferência do caixa em cada hora cheia."))
-    n = len(d["horas"])
-    if n:
-        gh = Drawing(W, 104)
-        colw = W / float(n)
-        maxh = max([v for _, v in d["horas"] if v not in (None, -1)] + [LIMITE_MIN + 5])
-        maxh = min(int(((maxh + 4) // 5) * 5), 60)
-        base_y, alt_barra = 20, 66
-        for i, (h, v) in enumerate(d["horas"]):
-            cx = colw * i + colw / 2.0
-            bw = min(26, colw * 0.4)
-            gh.add(Rect(cx - bw / 2.0, base_y, bw, alt_barra, rx=5, ry=5, fillColor=TRILHO, strokeColor=None))
-            gh.add(String(cx, 6, "%dh" % h, fontName="Helvetica-Bold", fontSize=9, fillColor=INK, textAnchor="middle"))
-            if v is None:
-                gh.add(String(cx, base_y + alt_barra + 6, "faltou", fontName="Helvetica-Bold", fontSize=8, fillColor=RED, textAnchor="middle"))
-            elif v == -1:
-                gh.add(String(cx, base_y + alt_barra + 6, "-", fontName="Helvetica", fontSize=9, fillColor=GREY, textAnchor="middle"))
-            else:
-                hb = max(6, alt_barra * min(v, maxh) / float(maxh))
-                gh.add(Rect(cx - bw / 2.0, base_y, bw, hb, rx=5, ry=5, fillColor=cor(v), strokeColor=None))
-                gh.add(String(cx, base_y + alt_barra + 6, "na hora" if v < 1 else minutos_txt(v), fontName="Helvetica-Bold",
-                              fontSize=8, fillColor=INK, textAnchor="middle"))
-        story.append(gh)
-
-    # tabela
-    story.extend(secao("Detalhe das tarefas"))
-    com_quem = bool(d["emps"])
-    cab = ["Tarefa"] + (["Quem"] if com_quem else []) + ["Previsto", "Concluído", "Demora", "Situação", "Pontos"]
-    linhas = [cab]
-    estilos = []
-    col_sit = cab.index("Situação")
-    for i, l in enumerate(d["linhas"], start=1):
-        pts = ("%+d" % l["pts"] + (" (-%d)" % l["pen"] if l["pen"] else "")) if l["pts"] is not None else "-"
-        linha = [Paragraph(html.escape(l["nome"]), cell)] + ([Paragraph(html.escape(l["func"] or "-"), cell)] if com_quem else []) + [
-            hm(l["previsto"]), hm(l["feito"]), "na hora" if l["atraso"] < 1 else minutos_txt(l["atraso"]), l["situacao"], pts]
-        linhas.append(linha)
-        estilos.append(("TEXTCOLOR", (col_sit, i), (col_sit, i), cor(l["atraso"])))
-        estilos.append(("FONTNAME", (col_sit, i), (col_sit, i), "Helvetica-Bold"))
-    for nome in d["pendentes"]:
-        i = len(linhas)
-        linhas.append([Paragraph(html.escape(nome), cell)] + (["-"] if com_quem else []) + ["-", "-", "-", "Não feito", "-"])
-        estilos.append(("TEXTCOLOR", (col_sit, i), (col_sit, i), RED))
-        estilos.append(("FONTNAME", (col_sit, i), (col_sit, i), "Helvetica-Bold"))
-    if com_quem:
-        larg = [W * 0.27, W * 0.15, W * 0.10, W * 0.11, W * 0.11, W * 0.14, W * 0.12]
-    else:
-        larg = [W * 0.38, W * 0.12, W * 0.13, W * 0.12, W * 0.13, W * 0.12]
-    story.append(tabela(linhas, larg, estilos))
 
     def rodape(canvas, doc):
         canvas.saveState()
         canvas.setFillColor(PINK)
-        canvas.rect(18 * mm, A4[1] - 10 * mm, 22 * mm, 3 * mm, stroke=0, fill=1)
-        canvas.setFont("Helvetica", 8)
+        canvas.rect(M, A4[1] - 9 * mm, 20 * mm, 2.6 * mm, stroke=0, fill=1)
+        canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(GREY)
-        canvas.drawString(18 * mm, 10 * mm, "Painel do Caixa · gerado em %s às %s" %
+        canvas.drawString(M, 8 * mm, "Painel do Caixa · gerado em %s às %s" %
                           (dt.datetime.fromtimestamp(d["gerado"]).strftime("%d/%m/%Y"), hm(d["gerado"])))
-        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, "Página %d" % doc.page)
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
-                            topMargin=18 * mm, bottomMargin=18 * mm, title="Relatório do Caixa " + dia.isoformat(),
-                            author="Painel do Caixa")
-    doc.build(story, onFirstPage=rodape, onLaterPages=rodape)
+    doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=15 * mm, bottomMargin=14 * mm,
+                            title="Relatório do Caixa " + dia.isoformat(), author="Painel do Caixa")
+    # tudo cabe em uma folha: se por acaso passar, o conteúdo é reduzido um pouco em vez de abrir uma segunda página
+    quadro = KeepInFrame(W, A4[1] - 29 * mm, story, mode="shrink")
+    doc.build([quadro], onFirstPage=rodape, onLaterPages=rodape)
 
 
 # ------------------------------------------------------------------ HTML (se faltar o reportlab)

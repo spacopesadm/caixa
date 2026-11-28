@@ -115,3 +115,8 @@ VERSÃO 27 - VEM BUSCAR, AVISO DE QUALQUER HORÁRIO E RELATÓRIO NOVO
 VERSÃO 28 - VEM BUSCAR MAIS SIMPLES
 - "Vem buscar" não pede mais dia nem horário: fica agendado para o dia em que foi lançado.
 - Se a impressão automática estiver ligada (Configurações > Entregas), o "Vem buscar" imprime sozinho um cupom com: nome da cliente, quem vem pegar, se está PAGO ou A PAGAR e a forma de pagamento. Também dá para imprimir pela Agenda (botão "Imprimir").
+
+VERSÃO 29 - CABEÇALHO EM 3 CARTÕES, AVISOS DISCRETOS E RELATÓRIO DE UMA FOLHA
+- Cabeçalho do painel em 3 cartões: relógio e funcionário (com o botão "Cliente na frente"), AGENDA grande com a lista "Agenda de hoje" (caixinha marca como feito) e os botões Relatório, Configurações, Horário de hoje e Troca de funcionário.
+- Avisos de entrega pequenos, no canto da tela: só o nome da cliente e a hora. O texto completo (endereço etc.) continua na Agenda e no celular do líder.
+- Relatório do dia em UMA folha: 4 números, 3 gráficos de rosca (tarefas, pontualidade, caixa de hora em hora), resumo, equipe e as tarefas mais demoradas.

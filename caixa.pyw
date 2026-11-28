@@ -2579,13 +2579,19 @@ class App:
     def ag_mostrar(self, it, pre=False, atraso=0.0):
         e = self.ag_est[it["id"]]
         self.ag_fechar(it["id"])
-        corpo = it["titulo"] + ("\n" + it["detalhe"] if it.get("detalhe") else "")
+        corpo_completo = it["titulo"] + ("\n" + it["detalhe"] if it.get("detalhe") else "")
+        # na tela do caixa só o essencial (nome e hora); o texto completo continua indo para o celular do líder
+        if it.get("tipo") in agenda.TIPOS_ENTREGA or it.get("tipo") == agenda.BUSCAR:
+            corpo = it.get("cliente") or it["titulo"]
+        else:
+            corpo = it["titulo"]
         iid = it["id"]
+        hora_txt = "qualquer horário" if agenda.e_qualquer(it.get("janela")) else it["hora"]
         if pre:
             self.beep(0)
-            e["pop"] = self.card("br", 440, ROXO if it.get("janela") else BLUE, "#FFFFFF", "Daqui a %d min · %s às %s" % (int(it.get("antes", 0)), it["tipo"], it["hora"]), corpo,
-                                 [("Ok", None), ("Já fiz", lambda: self.ag_feito(iid))], text_size=14)
-            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (int(it.get("antes", 0)), it["hora"], corpo), 3)
+            e["pop"] = self.card("br", 340, ROXO if it.get("janela") else BLUE, "#FFFFFF", "Daqui a %d min · %s · %s" % (int(it.get("antes", 0)), it["tipo"], hora_txt), corpo,
+                                 [("Ok", None), ("Já fiz", lambda: self.ag_feito(iid))], text_size=12)
+            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (int(it.get("antes", 0)), it["hora"], corpo_completo), 3)
             return
         cor = RED if atraso >= 15 else (ROXO if it.get("janela") else PINK)
         if atraso >= 15:
@@ -2595,12 +2601,12 @@ class App:
         botoes = [("Feito", lambda: self.ag_feito(iid)), ("Adiar %d min" % self.cfg.get("adiar_minutos", 5), lambda: self.ag_adiar(iid))]
         if it.get("endereco") or it.get("tipo") == agenda.BUSCAR:
             botoes.insert(1, ("Imprimir", lambda: (self.ag_imprimir(it), self.ag_adiar(iid))))
-        e["pop"] = self.card("tc", 760, cor, "#FFFFFF", "%s · %s%s" % (it["tipo"], it["hora"], " (atrasado %d min)" % int(atraso) if atraso >= 2 else ""), corpo,
-                             botoes,
-                             text_size=18)
-        self.root.after(0, lambda: self.edge_flash(cor, 4000))
+        e["pop"] = self.card("br", 340, cor, "#FFFFFF", "%s · %s%s" % (it["tipo"], hora_txt, " (atrasado %d min)" % int(atraso) if atraso >= 2 else ""), corpo,
+                             botoes, text_size=12)
+        if atraso >= 15:
+            self.root.after(0, lambda: self.edge_flash(cor, 2500))
         if e["n"] == 1:
-            self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo, 4)
+            self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo_completo, 4)
 
     def tick_agenda(self):
         if agenda is None:
@@ -3423,45 +3429,48 @@ class App:
             f = tk.Frame(pai, bg=PAPER)
             return f, f
 
-        # --- topo fixo: relógio e botões (um cartão compacto)
+        # --- topo fixo: três cartões lado a lado (relógio | agenda de hoje | botões)
         topc = tk.Canvas(w, bg=solido, highlightthickness=0, height=10)
         topc.pack(side="top", fill="x")
         g1 = topc.create_image(0, 0, anchor="nw", tags=("fundo",))
-        ptop = tema.Pilha(topc, ao_medir=lambda y: topc.configure(height=y - 6) if int(topc.cget("height")) != y - 6 else None, **estilo)
+        ptop = tema.Colunas(topc, (27, 46, 27), sombra=sombra, borda=borda,
+                            ao_medir=lambda y: topc.configure(height=y) if int(topc.cget("height")) != y else None)
 
-        c_top, top = cartao(topc)
-        ptop.add(c_top)
-        row1 = tk.Frame(top, bg=PAPER)
-        row1.pack(fill="x", padx=8, pady=(2, 0))
-        left = tk.Frame(row1, bg=PAPER)
-        left.pack(side="left", anchor="n")
-        W["date"] = tk.Label(left, text="", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w")
+        # cartão 1 (escuro): relógio, fase, funcionário e botão de pausa
+        c_rel = tk.Frame(topc, bg=INK)
+        ptop.add(c_rel, INK)
+        W["date"] = tk.Label(c_rel, text="", font=(FONT, 9), bg=INK, fg="#AEB8C6", anchor="w", wraplength=165, justify="left")
         W["date"].pack(fill="x")
-        clk = tk.Frame(left, bg=PAPER)
-        clk.pack(fill="x")
-        W["clock"] = tk.Label(clk, text="", font=(FONT, 26, "bold"), bg=PAPER, fg=INK, anchor="w")
-        W["clock"].pack(side="left")
-        W["phase"] = tk.Label(clk, text="", font=(FONT, 10, "bold"), bg=PAPER, fg=GREY, anchor="sw")
-        W["phase"].pack(side="left", padx=(10, 0), pady=(10, 0))
-        W["emp"] = tk.Label(left, text="", font=(FONT, 9), bg=PAPER, fg=BLUE, anchor="w")
-        W["emp"].pack(fill="x")
-        W["pts"] = tk.Label(left, text="", font=(FONT, 9, "bold"), bg=PAPER, fg=INK, anchor="w")
-        W["nivel"] = tk.Label(left, text="", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w")
-        right = tk.Frame(row1, bg=PAPER)
-        right.pack(side="right", anchor="n", pady=(4, 0))
-        r1 = tk.Frame(right, bg=PAPER)
-        r1.pack(anchor="e")
-        r2 = tk.Frame(right, bg=PAPER)
-        r2.pack(anchor="e", pady=(5, 0))
-        botao(r1, "Relatório do dia", self.generate_report, "escuro", font=(FONT, 9, "bold"), padx=10, pady=4).pack(side="left", padx=(0, 5))
-        botao(r1, "Configurações", self.open_settings, "neutro", font=(FONT, 9, "bold"), padx=10, pady=4).pack(side="left")
-        botao(r2, "Horário de hoje", self.open_hoje, "suave", font=(FONT, 9, "bold"), padx=10, pady=4).pack(side="left", padx=(0, 5))
-        W["btn_emp"] = botao(r2, "Trocar funcionário", self.open_switch, "suave", font=(FONT, 9, "bold"), padx=10, pady=4)
-        W["btn_emp_pai"] = r2
-        botao(top, "Agenda  ·  entregas e avisos", self.open_agenda, "roxo", font=(FONT, 12, "bold"), padx=44, pady=8, raio=18).pack(pady=(8, 0))
-        W["hold"] = tema.Pilula(top, text="", command=lambda: self.set_hold(not self.holding()), bg=SOFT, fg=BLUE,
-                                font=(FONT, 10, "bold"), pady=6, raio=14, fundo=PAPER)
-        W["hold"].pack(fill="x", padx=8, pady=(8, 2))
+        W["clock"] = tk.Label(c_rel, text="", font=(FONT, 30, "bold"), bg=INK, fg="#FFFFFF", anchor="w")
+        W["clock"].pack(fill="x")
+        W["phase"] = tk.Label(c_rel, text="", font=(FONT, 10, "bold"), bg=INK, fg="#FFD0E3", anchor="w")
+        W["phase"].pack(fill="x")
+        W["emp"] = tk.Label(c_rel, text="", font=(FONT, 10), bg=INK, fg="#FFFFFF", anchor="w", wraplength=170, justify="left")
+        W["emp"].pack(fill="x", pady=(2, 0))
+        W["pts"] = tk.Label(c_rel, text="", font=(FONT, 9, "bold"), bg=INK, fg="#FFD0E3", anchor="w", wraplength=170, justify="left")
+        W["nivel"] = tk.Label(c_rel, text="", font=(FONT, 9), bg=INK, fg=GREY, anchor="w")
+        W["hold"] = tema.Pilula(c_rel, text="", command=lambda: self.set_hold(not self.holding()), bg="#2D3B50", fg="#FFFFFF",
+                                font=(FONT, 9, "bold"), pady=5, raio=12, fundo=INK)
+        W["hold"].pack(side="bottom", fill="x", pady=(6, 0))
+
+        # cartão 2: botão Agenda grande + lista "Agenda de hoje" com caixinhas
+        c_ag = tk.Frame(topc, bg=PAPER)
+        ptop.add(c_ag)
+        tema.Pilula(c_ag, text="AGENDA", command=self.open_agenda, bg=ROXO, fg="#FFFFFF", font=(FONT, 16, "bold"),
+                    pady=7, raio=16, fundo=PAPER).pack(fill="x")
+        tk.Label(c_ag, text="Agenda de hoje", font=(FONT, 10, "bold"), bg=PAPER, fg=INK, anchor="w").pack(fill="x", pady=(8, 0))
+        W["ag_hoje"] = tk.Frame(c_ag, bg=PAPER)
+        W["ag_hoje"].pack(fill="both", expand=True)
+        W["ag_sig"] = None
+
+        # cartão 3: botões em coluna
+        c_bt = tk.Frame(topc, bg=PAPER)
+        ptop.add(c_bt)
+        for txt, cmd in (("Relatório do dia", self.generate_report), ("Configurações", self.open_settings), ("Horário de hoje", self.open_hoje)):
+            botao(c_bt, txt, cmd, "roxo", font=(FONT, 10, "bold"), pady=6, raio=14).pack(fill="x", pady=(0, 6))
+        W["btn_emp"] = botao(c_bt, "Troca de funcionário", self.open_switch, "roxo", font=(FONT, 10, "bold"), pady=6, raio=14)
+        W["btn_emp"].pack(fill="x")
+        W["btn_emp_pai"] = c_bt
         W["bar"] = tk.Canvas(w, height=1, highlightthickness=0)      # (barra semanal antiga: não é mais exibida)
 
         # --- rodapé: só a linha de progresso do dia + textos pequenos
@@ -3680,7 +3689,48 @@ class App:
         self.refresh()
         self.after_done("conf", cid)
 
+    def atualiza_agenda_hoje(self):
+        """Mini-lista 'Agenda de hoje' no topo do painel (caixinha marca como feito)."""
+        try:
+            W = self.w
+            fr = W.get("ag_hoje")
+            if fr is None or not fr.winfo_exists() or agenda is None:
+                return
+            todos = [x for x in agenda.da_data(self.agenda, today()) if not x.get("apagado")]
+            todos.sort(key=lambda x: (1 if x.get("feito") else 0, x.get("hora", "")))
+            sig = tuple((x["id"], bool(x.get("feito")), x.get("cliente") or x.get("titulo"), x.get("hora")) for x in todos)
+            if sig == W.get("ag_sig"):
+                return
+            W["ag_sig"] = sig
+            for c in fr.winfo_children():
+                c.destroy()
+            if not todos:
+                tk.Label(fr, text="Nada agendado para hoje.", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w").pack(fill="x", pady=(4, 0))
+                return
+            for x in todos[:4]:
+                var = tk.BooleanVar(value=bool(x.get("feito")))
+                quando = "Qualquer" if agenda.e_qualquer(x.get("janela")) else x.get("hora", "")
+                nome = (x.get("cliente") or x.get("titulo") or "")[:26]
+
+                def alterna(i=x["id"], v=var):
+                    it = next((y for y in self.agenda if y["id"] == i), None)
+                    if not it:
+                        return
+                    if v.get():
+                        self.ag_fechar(i)
+                        self.ag_gravar(dict(it, feito=time.time()))
+                    else:
+                        self.ag_gravar(dict(it, feito=0))
+                    self.ag_atualizar_janela()
+                tema.Marca(fr, text="%s  %s" % (quando, nome), variable=var, font=(FONT, 10), fundo=PAPER, fg=INK,
+                           cor=GREEN, alt=25, command=alterna).pack(fill="x")
+            if len(todos) > 4:
+                tk.Label(fr, text="+ %d na Agenda" % (len(todos) - 4), font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w").pack(fill="x")
+        except Exception:
+            pass
+
     def refresh(self):
+        self.atualiza_agenda_hoje()
         try:
             if self.win is not None and not self.win.winfo_exists():
                 self.win = None
@@ -3743,15 +3793,15 @@ class App:
             pass
         if self.holding():
             left = int(self.hold_until - time.time())
-            W["hold"].config(text="Atendendo · avisos em pausa (%d:%02d) · toque para voltar" % (left // 60, left % 60), bg=BLUE, fg="#FFFFFF")
+            W["hold"].config(text="Em pausa %d:%02d · voltar" % (left // 60, left % 60), bg=BLUE, fg="#FFFFFF")
         else:
-            W["hold"].config(text="Cliente na frente (pausar avisos %d min)" % self.cfg["pausa_atendimento_minutos"], bg="#EEF2F8", fg=BLUE)
+            W["hold"].config(text="Cliente na frente", bg="#2D3B50", fg="#FFFFFF")
         W["stats"].config(text="Avisos hoje: %d · Confirmados: %d" % (self.state["shown"], self.state["ok"]))
         # placar
         emp = self.current_emp()
         W["emp"].config(text=("No caixa agora: %s%s" % (emp["nome"], " (escolhido à mão)" if self.state.get("func_manual") else "")) if emp else "")
         if emp:
-            W["btn_emp"].pack(side="left")
+            W["btn_emp"].pack(fill="x")
         else:
             W["btn_emp"].pack_forget()
         if self.cfg.get("mostrar_pontos", True):
