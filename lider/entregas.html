@@ -208,7 +208,7 @@ function enviar(){
   if(busca){
     f={vendedor:f.vendedor,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,data:f.data,janela:f.janela,detalhe:f.detalhe,
        quem_busca:val("f_quem").trim(),pago:val("f_pago"),pagamento:val("f_forma")};
-    f.data=iso(new Date());f.janela="Qualquer horário";
+    f.data=S.edit?((S.lista.filter(function(x){return x.id===S.edit})[0]||{}).data||iso(new Date())):iso(new Date());f.janela="Qualquer horário";
     if(tel&&(tel.length<10||tel.length>11))return msg("Telefone inválido. Use DDD + número ou deixe vazio.",true);
     if(!f.pago)return msg("Diga se já está pago (Sim ou Não).",true);
     if(f.pago==="Sim"&&!f.pagamento)return msg("Escolha como foi o pagamento.",true);
@@ -218,7 +218,7 @@ function enviar(){
   if(!f.endereco)return msg("Escreva o endereço (rua e número).",true);
   var bt=S.bairros[norm(f.bairro)];if(bt)f.bairro=bt.bairro;
   if(f.cep&&f.cep.replace(/\D/g,"").length!==8)return msg("CEP incompleto. Deixe vazio ou use 8 números.",true);}
-  if(f.janela==="__outro"){
+  if(f.janela==="__outro"&&!busca){
     var esp=val("f_esp");if(!esp)return msg("Digite o horário específico.",true);
     var hp=esp.split(":");if(f.data===iso(new Date())&&(+hp[0]*60+(+hp[1]))<=new Date().getHours()*60+new Date().getMinutes())return msg("Esse horário já passou.",true);
     f.janela=esp;
@@ -228,8 +228,12 @@ function enviar(){
   guardar("ev_vend",f.vendedor);
   var ts=Date.now(),pid="ag"+ts+Math.random().toString(36).slice(2,8).replace(/[^a-z0-9]/g,"x");
   var b=document.getElementById("b_enviar");b.disabled=true;
-  put("pedidos/"+iso(new Date())+"/"+pid,{k:"ag",op:"add",fid:"",ts:ts,item:f}).then(function(){
+  var edit=S.edit,corpo=edit?{k:"ag",op:"editar",id:edit,ts:ts,item:f}:{k:"ag",op:"add",fid:"",ts:ts,item:f};
+  put("pedidos/"+iso(new Date())+"/"+pid,corpo).then(function(){
     b.disabled=false;
+    if(edit){sairEdicao();S.env["x|"+edit]=1;msg("Alteração enviada! Aparece na lista em alguns segundos.",false);
+      S.lista.push({id:"novo"+ts,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,endereco:f.endereco,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1});
+      desenhaLista();return}
     ["f_cliente","f_tel","f_bairro","f_end","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
     document.getElementById("i_bairro").innerHTML="";document.getElementById("sug").innerHTML="";
     msg("Agendado! Aparece na lista em alguns segundos.",false);
@@ -237,6 +241,38 @@ function enviar(){
     infoJanela();desenhaLista();
   }).catch(function(){b.disabled=false;msg("Não consegui enviar. Verifique a internet e tente de novo.",true)});
 }
+function sairEdicao(){
+  S.edit=null;var b=document.getElementById("b_enviar"),c=document.getElementById("b_cancel_ed");
+  ["f_cliente","f_tel","f_bairro","f_end","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
+  document.getElementById("f_tipo").dispatchEvent(new Event("change"));
+  if(c)c.style.display="none";b.textContent=val("f_tipo")==="Vem buscar"?"Agendar retirada":"Agendar"}
+window.editar=function(id){
+  var x=S.lista.filter(function(y){return y.id===id})[0];if(!x)return;
+  S.edit=id;var set=function(i,v){document.getElementById(i).value=v==null?"":v};
+  set("f_tipo",x.tipo);document.getElementById("f_tipo").dispatchEvent(new Event("change"));
+  set("f_vend",x.vendedor);set("f_cliente",x.cliente);set("f_tel",x.telefone);document.getElementById("f_tel").dispatchEvent(new Event("input"));
+  set("f_bairro",x.bairro);set("f_end",x.endereco);set("f_ref",x.referencia);set("f_cep",x.cep);set("f_det",x.detalhe);
+  set("f_quem",x.quem_busca);set("f_pago",x.pago);document.getElementById("f_pago").dispatchEvent(new Event("change"));set("f_forma",x.pagamento);
+  if(x.tipo!=="Vem buscar"){
+    set("f_data",x.data);document.getElementById("f_data").dispatchEvent(new Event("change"));
+    var sel=document.getElementById("f_jan");sel.value=x.janela;
+    if(sel.value!==x.janela){sel.value="__outro";sel.dispatchEvent(new Event("change"));set("f_esp",x.janela)}
+  }
+  var b=document.getElementById("b_enviar");b.textContent="Salvar alteração";
+  var c=document.getElementById("b_cancel_ed");if(!c){c=document.createElement("button");c.id="b_cancel_ed";c.className="no";c.style.cssText="width:100%;margin-top:8px";c.textContent="Cancelar edição";c.onclick=sairEdicao;b.parentNode.insertBefore(c,document.getElementById("f_msg"))}
+  c.style.display="block";msg("Editando "+(x.cliente||"item")+". Mude o que precisar e toque em Salvar alteração.",false);window.scrollTo(0,0)};
+window.feito=function(id){
+  var ts=Date.now();S.env["x|"+id]=1;desenhaLista();
+  put("pedidos/"+iso(new Date())+"/ag"+ts+"x"+Math.random().toString(36).slice(2,6),{k:"ag",op:"feito",id:id,ts:ts}).catch(function(){delete S.env["x|"+id];desenhaLista()})};
+function zapLink(x){
+  var tel=String(x.telefone||"").replace(/\D/g,"");if(tel.length<10)return "";
+  var loja=(S.snap&&S.snap.loja)||"Spaço Pés",nome=String(x.cliente||"").trim().split(" ")[0],t;
+  nome=nome?nome.charAt(0).toUpperCase()+nome.slice(1).toLowerCase():"tudo bem";
+  if(x.tipo==="Vem buscar"){t="Olá, "+nome+"! Seu pedido na "+loja+" já está pronto para retirada. "+
+    (String(x.pago||"").toLowerCase().charAt(0)==="s"?"":"O pagamento será feito na retirada"+(x.pagamento?" ("+x.pagamento+")":"")+". ")+"Te esperamos! 😊"}
+  else{var j=String(x.janela||""),q=j==="Qualquer horário"?"durante o dia":(j.indexOf("-")<0?"às "+j:"entre "+j.replace("-"," e "));
+    t="Olá, "+nome+"! Sua "+String(x.tipo||"entrega").toLowerCase()+" da "+loja+" está agendada para "+brData(x.data)+", "+q+". Qualquer dúvida é só chamar! 😊"}
+  return "https://wa.me/55"+tel+"?text="+encodeURIComponent(t)}
 window.cancelar=function(id){
   var s=S.snap;if(!s||!confirm("Cancelar este agendamento?"))return;
   var ts=Date.now();S.env["x|"+id]=1;desenhaLista();
@@ -255,7 +291,10 @@ function desenhaLista(){
     h+='<div class="card" style="margin:4px 0"><div class="sub">'+esc(x.tipo)+(x.feito?" · feito":"")+'</div><b>'+esc(x.cliente||x.titulo||"")+'</b>'+
        '<div>'+esc(x.bairro||"")+(x.zona?' <span class="tag">Região '+esc(x.zona)+'</span>':"")+(x.endereco?'<div class="sub">'+esc(x.endereco)+'</div>':"")+(x.tipo==="Vem buscar"?'<div class="sub">Quem busca: '+esc(x.quem_busca||"a própria cliente")+' · <b>'+(String(x.pago||"").toLowerCase().charAt(0)==="s"?"PAGO"+(x.pagamento?" ("+esc(x.pagamento)+")":""):"A PAGAR na retirada"+(x.pagamento?" ("+esc(x.pagamento)+")":""))+'</b></div>':"")+'</div>'+
        '<div class="sub">'+esc(x.telefone||"")+(x.vendedor?" · "+esc(x.vendedor):"")+'</div>'+
-       (x.feito||x._novo?"":'<div style="margin-top:6px"><button class="no" onclick="cancelar(\''+esc(x.id)+'\')">Cancelar</button></div>')+'</div>';
+       (x._novo?"":'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'+
+         (x.feito?"":'<button onclick="editar(\''+esc(x.id)+'\')">Editar</button><button onclick="feito(\''+esc(x.id)+'\')">'+(x.tipo==="Vem buscar"?"Retirado":"Entregue")+'</button>')+
+         (zapLink(x)?'<a href="'+zapLink(x)+'" target="_blank" rel="noopener" style="background:#1FA855;color:#fff;padding:8px 12px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">WhatsApp</a>':"")+
+         (x.feito?"":'<button class="no" onclick="cancelar(\''+esc(x.id)+'\')">Cancelar</button>')+'</div>')+'</div>';
   });
   el.innerHTML=h;
 }

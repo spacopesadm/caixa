@@ -502,6 +502,10 @@ class App:
         self.root.withdraw()
         self.root.title("Painel do Caixa")
         try:
+            tema.estilo_ttk(self.root)
+        except Exception:
+            pass
+        try:
             self._icone = tk.PhotoImage(file=recurso("icone.png"))
             self.root.iconphoto(True, self._icone)      # todas as janelas usam a logo da loja
         except Exception:
@@ -2373,6 +2377,19 @@ class App:
                 self.ag_fechar(it["id"])
                 it = dict(it, apagado=True, mod=int(p.get("ts", 0)) or int(time.time() * 1000))
                 self.agenda = agenda.mesclar(self.agenda, [it])
+            elif p.get("op") == "editar":
+                velho = next((x for x in self.agenda if x["id"] == str(p.get("id"))), None)
+                if not velho or velho.get("apagado"):
+                    return False
+                i = dict(p.get("item") or {})
+                i["data"] = i.get("data") or velho["data"]
+                novo = self.item_busca(i, velho["id"]) if velho.get("tipo") == agenda.BUSCAR else self.item_entrega(i, velho["id"])
+                novo["feito"] = velho.get("feito", 0)
+                novo["mod"] = int(p.get("ts", 0)) or int(time.time() * 1000)
+                self.ag_fechar(velho["id"])
+                self.ag_est.pop(velho["id"], None)
+                it = novo
+                self.agenda = agenda.mesclar(self.agenda, [it])
             elif p.get("op") == "feito":
                 it = next((x for x in self.agenda if x["id"] == str(p.get("id"))), None)
                 if not it or it.get("feito"):
@@ -2405,7 +2422,7 @@ class App:
             return False
         try:
             dup = self.achar_duplicado(it)
-            if dup and p.get("op") not in ("feito", "apagar"):
+            if dup and p.get("op") not in ("feito", "apagar", "editar"):
                 self.show("Possível agendamento repetido", "%s já tinha %s para %s. Confira na Agenda e exclua um dos dois se for o caso." % (it.get("cliente", ""), dup.get("tipo", ""), dup["data"][8:10] + "/" + dup["data"][5:7]), "tag", 15000, True)
         except Exception:
             pass
@@ -2414,7 +2431,7 @@ class App:
             self.nuvem.escrever([("agenda/" + it["id"], it)])
         self.sync_soon()
         self.ag_atualizar_janela()
-        if p.get("op") not in ("feito", "apagar"):
+        if p.get("op") not in ("feito", "apagar", "editar"):
             self.auto_imprimir(it, recente=False)       # imprime mesmo que o pedido tenha chegado com o computador desligado
         return True
 
@@ -2600,6 +2617,13 @@ class App:
                     self.root.after(0, lambda: self.show("Não consegui imprimir", "%s. Use \"Imprimir\" na Agenda quando a impressora estiver pronta." % msg, "tag", 15000, True))
         threading.Thread(target=trabalho, daemon=True).start()
 
+    def ag_whatsapp(self, it):
+        link = agenda.link_whatsapp(it, self.cfg.get("nome_loja") or "Spaço Pés")
+        if not link:
+            raise ValueError("Esse item não tem telefone válido.")
+        import webbrowser
+        webbrowser.open(link)
+
     def ag_imprimir_roteiro(self, iso):
         try:
             import impressao
@@ -2660,6 +2684,25 @@ class App:
         if e["n"] == 1:
             self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo_completo, 4)
 
+    def backup_diario(self):
+        """Uma cópia por dia dos arquivos de dados em <pasta do programa>/backups/AAAA-MM-DD (guarda 14 dias)."""
+        hoje = today()
+        if getattr(self, "_bk_dia", "") == hoje:
+            return
+        self._bk_dia = hoje
+        try:
+            destino = os.path.join(BASE, "backups", hoje)
+            if not os.path.isdir(destino):
+                os.makedirs(destino, exist_ok=True)
+            for arq in (CONFIG_FILE, STATE_FILE, AGENDA_FILE, PLACAR_FILE):
+                if os.path.exists(arq):
+                    shutil.copyfile(arq, os.path.join(destino, os.path.basename(arq)))
+            raiz = os.path.join(BASE, "backups")
+            for nome in sorted(os.listdir(raiz))[:-14]:
+                shutil.rmtree(os.path.join(raiz, nome), ignore_errors=True)
+        except Exception:
+            log("backup diario: " + traceback.format_exc())
+
     def checar_versao(self):
         """Pergunta ao GitHub se existe versão mais nova e avisa uma vez por versão (o exe se instala sozinho ao abrir)."""
         atual = versao_atual()
@@ -2709,6 +2752,7 @@ class App:
         if agenda is None:
             return
         try:
+            self.backup_diario()
             self.tick_pendencias()
         except Exception:
             log("pendencias: " + traceback.format_exc())
@@ -2766,15 +2810,47 @@ class App:
         janelas = list(self.cfg.get("janelas_entrega") or []) + [agenda.QUALQUER, OUTRO]
         E["jan"].set(janelas[0])
         w.minsize(920, 600)
-        rodape = tk.Frame(w, bg=BG)
-        rodape.pack(side="bottom", fill="x", padx=16, pady=(0, 10))
+        c1_, c2_, dg_ = tema.cores(self.cfg)
+        mid_ = tema.cor_media(self.cfg)
+        tema.estilo_ttk(w)
+        fundoc = tk.Canvas(w, bg=mid_, highlightthickness=0)
+        fundoc.pack(fill="both", expand=True)
+        gid = fundoc.create_image(0, 0, anchor="nw", tags=("fundo",))
+        sombra_ = tema.retangulo_arredondado(fundoc, 0, 0, 10, 10, 18, fill=tema.mistura(mid_, "#000000", 0.20 if tema.luminosidade(mid_) >= 0.45 else 0.45), outline="")
+        cartao_ = tema.retangulo_arredondado(fundoc, 0, 0, 10, 10, 18, fill=BG, outline=tema.mistura(mid_, "#FFFFFF", 0.55))
+        card = tk.Frame(fundoc, bg=BG)
+        cjan = fundoc.create_window(0, 0, window=card, anchor="nw")
+        fest = {"t": None, "img": None}
+
+        def pinta_fundo():
+            fest["t"] = None
+            try:
+                im = tema.imagem_degrade(tk, fundoc.winfo_width(), fundoc.winfo_height(), c1_, c2_, dg_)
+                fest["img"] = im
+                if im is not None:
+                    fundoc.itemconfigure(gid, image=im)
+                    fundoc.tag_lower("fundo")
+            except Exception:
+                pass
+
+        def ajusta(e):
+            m, pd = 14, 6
+            fundoc.coords(sombra_, *tema._pontos_arredondados(m, m + 3, e.width - m, e.height - m + 3, 18))
+            fundoc.coords(cartao_, *tema._pontos_arredondados(m, m, e.width - m, e.height - m, 18))
+            fundoc.coords(cjan, m + pd, m + pd)
+            fundoc.itemconfigure(cjan, width=max(100, e.width - 2 * (m + pd)), height=max(100, e.height - 2 * (m + pd)))
+            if fest["t"]:
+                w.after_cancel(fest["t"])
+            fest["t"] = w.after(150, pinta_fundo)
+        fundoc.bind("<Configure>", ajusta)
+        rodape = tk.Frame(card, bg=BG)
+        rodape.pack(side="bottom", fill="x", padx=10, pady=(0, 8))
         Btn(rodape, text="Fechar", command=w.destroy, relief="flat", font=(FONT, 10), padx=14, pady=4, cursor="hand2").pack(side="right")
         st = ttk.Style(w)
         st.configure("Ag.Treeview", rowheight=28, font=(FONT, 10))
         st.configure("Ag.Treeview.Heading", font=(FONT, 10, "bold"))
-        st.configure("TNotebook.Tab", font=(FONT, 11, "bold"), padding=(18, 7))
-        nb = ttk.Notebook(w)
-        nb.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        nb = ttk.Notebook(card)
+        nb.pack(fill="both", expand=True, padx=2, pady=(4, 4))
         tab_a, tab_l, tab_r = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
         nb.add(tab_a, text="  Agendar  ")
         nb.add(tab_l, text="  Agendados  ")
@@ -3262,6 +3338,17 @@ class App:
 
         def imprimir_dia():
             self.ag_imprimir_roteiro(rd_dia())
+        def zap_sel():
+            it = selecionado()
+            if not it:
+                msgl.configure(text="Escolha um item da lista.", fg=RED)
+                return
+            try:
+                self.ag_whatsapp(it)
+                msgl.configure(text="Abrindo o WhatsApp com a mensagem pronta...", fg=GREY)
+            except Exception as ex:
+                msgl.configure(text=str(ex), fg=RED)
+        Btn(b2, text="WhatsApp", command=zap_sel, bg="#1FA855", fg="#FFFFFF", relief="flat", font=(FONT, 10, "bold"), padx=10, pady=4, cursor="hand2").pack(side="left", padx=(8, 0))
         Btn(b2, text="Imprimir", command=imprimir_sel, bg=BLUE, fg="#FFFFFF", relief="flat", font=(FONT, 10, "bold"), padx=10, pady=4, cursor="hand2").pack(side="left", padx=(8, 0))
         Btn(b2, text="Excluir", command=excluir, relief="flat", font=(FONT, 10), padx=10, pady=4, cursor="hand2").pack(side="left", padx=8)
         br = tk.Frame(tab_r, bg=BG)
@@ -3539,7 +3626,7 @@ class App:
         topc = tk.Canvas(w, bg=solido, highlightthickness=0, height=10)
         topc.pack(side="top", fill="x")
         g1 = topc.create_image(0, 0, anchor="nw", tags=("fundo",))
-        ptop = tema.Colunas(topc, (27, 46, 27), sombra=sombra, borda=borda,
+        ptop = tema.Colunas(topc, (27, 46, 27), sombra=sombra, borda=borda, margem=14, gap=8, topo=6, pad=8, raio=14,
                             ao_medir=lambda y: topc.configure(height=y) if int(topc.cget("height")) != y else None)
 
         # cartão 1 (escuro): relógio, fase, funcionário e botão de pausa
@@ -3610,7 +3697,7 @@ class App:
 
         def medido(y):
             cv.configure(scrollregion=(0, 0, max(1, cv.winfo_width()), y))
-        pila = tema.Pilha(cv, ao_medir=medido, **estilo)
+        pila = tema.Pilha(cv, ao_medir=medido, gap=8, margem=14, pad=7, raio=14, **estilo)
         imgs = {}
 
         def pintar():
@@ -3685,59 +3772,61 @@ class App:
             f, corpo = cartao(cv)
             pila.add(f)
             hdr = tk.Frame(corpo, bg=PAPER)
-            hdr.pack(fill="x", padx=8, pady=(4, 4))
-            tk.Label(hdr, text=title, font=(FONT, 13, "bold"), bg=PAPER, fg=INK).pack(side="left")
+            hdr.pack(fill="x", padx=4, pady=(0, 3))
+            tk.Label(hdr, text=title, font=(FONT, 11, "bold"), bg=PAPER, fg=INK).pack(side="left")
             tk.Label(hdr, text=hours, font=(FONT, 9), bg=SOFT, fg=GREY, padx=9, pady=1).pack(side="left", padx=10)
             return corpo
         a, p = self.cfg["ao_chegar_horario"], self.cfg["tarde_horario"]
         fa = section("Ao chegar", "%s – %s" % tuple(a), ORANGE)
-        for iid, name in self.cfg["ao_chegar"]:
+        grade = tk.Frame(fa, bg=PAPER)
+        grade.pack(fill="x", padx=4, pady=(0, 2))
+        grade.columnconfigure(0, weight=1, uniform="ac")
+        grade.columnconfigure(1, weight=1, uniform="ac")
+        for n_, (iid, name) in enumerate(self.cfg["ao_chegar"]):
             var = tk.BooleanVar(value=bool(self.state["am"].get(iid)))
-            tema.Marca(fa, text=name, variable=var, font=(FONT, 12), fundo=PAPER, fg=INK, cor=GREEN,
-                       command=lambda i=iid, v=var: self.set_am(i, v.get())).pack(fill="x", padx=8, pady=1)
+            tema.Marca(grade, text=name, variable=var, font=(FONT, 10), fundo=PAPER, fg=INK, cor=GREEN, alt=24,
+                       command=lambda i=iid, v=var: self.set_am(i, v.get())).grid(row=n_ // 2, column=n_ % 2, sticky="we", padx=2)
             W["am"][iid] = var
-        tk.Frame(fa, height=4, bg=PAPER).pack()
 
         fp = section("Tarde", "%s – %s" % tuple(p), BLUE)
-        tk.Label(fp, text="Caixa de hora em hora", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w").pack(fill="x", padx=8)
         chips = tk.Frame(fp, bg=PAPER)
-        chips.pack(fill="x", padx=8, pady=(3, 10))
+        chips.pack(fill="x", padx=4, pady=(0, 6))
+        tk.Label(chips, text="Caixa", font=(FONT, 9), bg=PAPER, fg=GREY).pack(side="left", padx=(0, 6))
         for hh in self.cfg["horas_caixa"]:
-            b = tema.Pilula(chips, text="", font=(FONT, 9, "bold"), minw=96, pady=5, raio=12, fundo=PAPER,
+            b = tema.Pilula(chips, text="", font=(FONT, 8, "bold"), minw=70, pady=3, padx=8, raio=10, fundo=PAPER,
                             command=lambda hh=hh: self.toggle_cx(hh))
-            b.pack(side="left", padx=(0, 6))
+            b.pack(side="left", padx=(0, 4))
             W["cx"][hh] = b
-        tk.Label(fp, text="Conferências do dia", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w").pack(fill="x", padx=8)
         for cid, name, note in self.cfg["conferencias"]:
             row = tk.Frame(fp, bg=PAPER)
-            row.pack(fill="x", padx=8, pady=5)
+            row.pack(fill="x", padx=4, pady=2)
             lf = tk.Frame(row, bg=PAPER)
             lf.pack(side="left", fill="x", expand=True)
-            tk.Label(lf, text=name, font=(FONT, 12, "bold"), bg=PAPER, fg=INK, anchor="w").pack(fill="x")
+            l1 = tk.Frame(lf, bg=PAPER)
+            l1.pack(fill="x")
+            tk.Label(l1, text=name, font=(FONT, 10, "bold"), bg=PAPER, fg=INK, anchor="w").pack(side="left")
+            st = tk.Label(l1, text="", font=(FONT, 8), bg=PAPER, fg=GREY, anchor="w")
+            st.pack(side="left", padx=(8, 0))
             if note:
-                tk.Label(lf, text=note, font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w", wraplength=360, justify="left").pack(fill="x")
-            st = tk.Label(lf, text="", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w")
-            st.pack(fill="x")
-            botao(row, "Conferi", lambda c=cid: self.set_conf(c), "azul", font=(FONT, 10, "bold"), padx=16, pady=6).pack(side="right")
+                tk.Label(lf, text=note, font=(FONT, 8), bg=PAPER, fg="#8A96A6", anchor="w", wraplength=420, justify="left").pack(fill="x")
+            botao(row, "Conferi", lambda c=cid: self.set_conf(c), "azul", font=(FONT, 9, "bold"), padx=12, pady=3, raio=10).pack(side="right")
             W["conf"][cid] = st
-        tk.Frame(fp, height=4, bg=PAPER).pack()
 
         lems = lembretes_cfg(self.cfg)
         if lems:
             fl = section("Lembretes", "maquininha e outros", ROXO)
             for lid, mn, nome, texto, curto in lems:
                 row = tk.Frame(fl, bg=PAPER)
-                row.pack(fill="x", padx=8, pady=5)
-                lf = tk.Frame(row, bg=PAPER)
-                lf.pack(side="left", fill="x", expand=True)
-                tk.Label(lf, text=nome, font=(FONT, 12, "bold"), bg=PAPER, fg=INK, anchor="w").pack(fill="x")
-                st = tk.Label(lf, text="", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w")
-                st.pack(fill="x")
-                bt = botao(row, "Feito", lambda i=lid: self.set_lem(i), "azul", font=(FONT, 10, "bold"), padx=16, pady=6)
+                row.pack(fill="x", padx=4, pady=2)
+                l1 = tk.Frame(row, bg=PAPER)
+                l1.pack(side="left", fill="x", expand=True)
+                tk.Label(l1, text=nome, font=(FONT, 10, "bold"), bg=PAPER, fg=INK, anchor="w").pack(side="left")
+                st = tk.Label(l1, text="", font=(FONT, 8), bg=PAPER, fg=GREY, anchor="w")
+                st.pack(side="left", padx=(8, 0))
+                bt = botao(row, "Feito", lambda i=lid: self.set_lem(i), "azul", font=(FONT, 9, "bold"), padx=12, pady=3, raio=10)
                 bt.pack(side="right")
                 W["lem"][lid] = st
                 W["lem_btn"][lid] = bt
-            tk.Frame(fl, height=4, bg=PAPER).pack()
         tema.polir(w)
         self.refresh()
 

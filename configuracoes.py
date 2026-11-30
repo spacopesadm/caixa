@@ -98,27 +98,7 @@ def abrir(app):
     BRANCO, SUAVE, TINTA, AZUL = "#FFFFFF", "#EEF2F8", "#14202E", "#1F46D1"
     c1_, c2_, dg_ = _t.cores(cfg)
     mid_ = _t.cor_media(cfg)
-    style = ttk.Style(w)
-    try:
-        style.theme_use("clam")
-        style.configure(".", background=BRANCO, foreground=TINTA, font=(FONT, 10))
-        style.configure("TFrame", background=BRANCO)
-        style.configure("TLabel", background=BRANCO, font=(FONT, 10))
-        style.configure("TLabelframe", background=BRANCO, bordercolor="#E3E8F0")
-        style.configure("TLabelframe.Label", background=BRANCO, font=(FONT, 10, "bold"))
-        style.configure("TCheckbutton", background=BRANCO, font=(FONT, 10))
-        style.map("TCheckbutton", background=[("active", BRANCO)])
-        style.configure("TRadiobutton", background=BRANCO, font=(FONT, 10))
-        style.configure("TNotebook", background=BRANCO, borderwidth=0, tabmargins=(0, 0, 0, 0))
-        style.configure("TNotebook.Tab", padding=(8, 7), font=(FONT, 9, "bold"), background=SUAVE, foreground="#5B6878", borderwidth=0)
-        style.map("TNotebook.Tab", background=[("selected", BRANCO), ("active", "#E3E9F3")], foreground=[("selected", AZUL)])
-        style.configure("TButton", font=(FONT, 10, "bold"), padding=(12, 6), background=SUAVE, foreground=TINTA, borderwidth=0, relief="flat", focuscolor=SUAVE)
-        style.map("TButton", background=[("active", "#DCE4F0"), ("pressed", "#CFD9E8")])
-        for est in ("TEntry", "TSpinbox", "TCombobox"):
-            style.configure(est, fieldbackground=BRANCO, bordercolor="#CBD3DE", lightcolor="#CBD3DE", darkcolor="#CBD3DE", padding=4)
-        style.configure("Vertical.TScrollbar", background="#D5DCE8", troughcolor=SUAVE, bordercolor=SUAVE, arrowcolor="#5B6878", relief="flat")
-    except Exception:
-        pass
+    _t.estilo_ttk(w)
 
     # fundo em degradê com um cartão arredondado onde ficam as abas (mesmo visual do painel)
     fundoc = tk.Canvas(w, bg=mid_, highlightthickness=0)

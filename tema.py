@@ -350,7 +350,7 @@ class Marca(tk.Canvas):
         try:
             self.delete("all")
             h = self.winfo_height()
-            t = 22
+            t = max(16, min(22, h - 6))
             y = (h - t) / 2.0
             on = bool(self._var.get())
             if on:
@@ -423,3 +423,31 @@ class Colunas:
                 self.ao_medir(self.topo + h + 12)
         except Exception:
             pass
+
+
+def estilo_ttk(w):
+    """Visual moderno e limpo para todos os widgets ttk (abas, campos, listas, botões)."""
+    from tkinter import ttk
+    BRANCO, SUAVE, TINTA, AZUL = "#FFFFFF", "#EEF2F8", "#14202E", "#1F46D1"
+    FONT = "Segoe UI"
+    style = ttk.Style(w)
+    try:
+        style.theme_use("clam")
+        style.configure(".", background=BRANCO, foreground=TINTA, font=(FONT, 10))
+        style.configure("TFrame", background=BRANCO)
+        style.configure("TLabel", background=BRANCO, font=(FONT, 10))
+        style.configure("TLabelframe", background=BRANCO, bordercolor="#E3E8F0")
+        style.configure("TLabelframe.Label", background=BRANCO, font=(FONT, 10, "bold"))
+        style.configure("TCheckbutton", background=BRANCO, font=(FONT, 10))
+        style.map("TCheckbutton", background=[("active", BRANCO)])
+        style.configure("TRadiobutton", background=BRANCO, font=(FONT, 10))
+        style.configure("TNotebook", background=BRANCO, borderwidth=0, tabmargins=(0, 0, 0, 0))
+        style.configure("TNotebook.Tab", padding=(8, 7), font=(FONT, 9, "bold"), background=SUAVE, foreground="#5B6878", borderwidth=0)
+        style.map("TNotebook.Tab", background=[("selected", BRANCO), ("active", "#E3E9F3")], foreground=[("selected", AZUL)])
+        style.configure("TButton", font=(FONT, 10, "bold"), padding=(12, 6), background=SUAVE, foreground=TINTA, borderwidth=0, relief="flat", focuscolor=SUAVE)
+        style.map("TButton", background=[("active", "#DCE4F0"), ("pressed", "#CFD9E8")])
+        for est in ("TEntry", "TSpinbox", "TCombobox"):
+            style.configure(est, fieldbackground=BRANCO, bordercolor="#CBD3DE", lightcolor="#CBD3DE", darkcolor="#CBD3DE", padding=4)
+        style.configure("Vertical.TScrollbar", background="#D5DCE8", troughcolor=SUAVE, bordercolor=SUAVE, arrowcolor="#5B6878", relief="flat")
+    except Exception:
+        pass

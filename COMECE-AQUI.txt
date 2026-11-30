@@ -128,3 +128,11 @@ VERSÃO 30 - REVISÃO GERAL (BRECHAS CORRIGIDAS)
 - Impressão automática: se a impressora estiver desligada ou sem papel, tenta de novo 3 vezes (1 minuto entre elas). Não imprime mais agendamentos de dias que já passaram (evita "chuva de papel" ao instalar num computador novo).
 - Cópia de segurança automática: cada arquivo de dados guarda a versão anterior (.bak) e o programa a usa se o arquivo principal estragar.
 - Aviso de nova versão: o painel confere no GitHub e avisa quando houver versão mais nova, com botão para baixar.
+
+VERSÃO 31 - MAIS LIMPO, COMPACTO E COM NOVOS ATALHOS
+- Painel do caixa mais compacto: "Ao chegar" em 2 colunas, conferências e lembretes em linhas curtas, menos espaço entre os cartões.
+- Visual igual em todas as janelas: a Agenda agora tem o mesmo fundo em degradê com cartão arredondado das Configurações.
+- No celular (página de entregas): botões EDITAR (muda cliente, endereço, horário, pagamento...), RETIRADO/ENTREGUE (marca como feito) e WHATSAPP (abre a conversa com a cliente com a mensagem pronta). CANCELAR continua.
+- No computador (Agenda > Agendados): botão WHATSAPP com a mesma mensagem pronta ("seu pedido está pronto para retirada" ou "sua entrega está agendada para dd/mm...").
+- Cópia de segurança diária automática: pasta "backups" ao lado dos dados, uma por dia, guarda os últimos 14 dias.
+- Relatório do dia (continua em 1 folha): novo quadro "Últimos 7 dias" com o % de tarefas concluídas em cada dia.

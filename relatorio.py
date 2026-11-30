@@ -215,6 +215,23 @@ def analisar(linhas, pendentes, vermelhos, adiadas):
 
 
 # ------------------------------------------------------------------ PDF
+def semana(base_dir, dia, cfg):
+    """Resumo dos 6 dias anteriores (lidos de historico/AAAA-MM-DD.json, gravado quando o relatório de cada dia é gerado)."""
+    out = []
+    for k in range(6, 0, -1):
+        dd = dia - dt.timedelta(days=k)
+        arq = os.path.join(base_dir, "historico", dd.isoformat() + ".json")
+        try:
+            with open(arq, "r", encoding="utf-8") as f:
+                st = json.load(f)
+            x = coletar(st, cfg, dt.datetime.combine(dd, dt.time(23, 59)).timestamp())
+            out.append({"dia": dd, "pct": int(round(100.0 * x["concluidas"] / x["total"])) if x["total"] else 0,
+                        "media": x["media"] if x["linhas"] else None})
+        except Exception:
+            continue
+    return out
+
+
 def render_pdf(d, caminho):
     """Relatório do dia em UMA folha: números, 3 gráficos de rosca, o que melhorar, equipe e as tarefas mais demoradas."""
     from reportlab.lib import colors
@@ -412,6 +429,24 @@ def render_pdf(d, caminho):
                 g.add(String(lab_w + area + 8, y + 1, "na hora" if v < 1 else minutos_txt(v), fontName="Helvetica-Bold", fontSize=7.8, fillColor=INK))
         story.append(g)
 
+    # ---- últimos 7 dias (só aparece quando há dias anteriores guardados)
+    sem = list(d.get("semana") or []) + [{"dia": dia, "pct": pct, "media": d["media"] if d["linhas"] else None}]
+    if len(sem) >= 2:
+        story.extend(secao("Últimos 7 dias · tarefas concluídas"))
+        n = len(sem)
+        gs = Drawing(W, 70)
+        cw_ = W / float(n)
+        for i, x in enumerate(sem):
+            cx = cw_ * i + cw_ / 2.0
+            bw = min(30, cw_ * 0.45)
+            gs.add(Rect(cx - bw / 2.0, 16, bw, 42, rx=5, ry=5, fillColor=TRILHO, strokeColor=None))
+            hb = max(5, 42 * x["pct"] / 100.0)
+            c_ = GREEN if x["pct"] >= 90 else (AMBER if x["pct"] >= 60 else RED)
+            gs.add(Rect(cx - bw / 2.0, 16, bw, hb, rx=5, ry=5, fillColor=c_, strokeColor=None))
+            gs.add(String(cx, 61, "%d%%" % x["pct"], fontName="Helvetica-Bold", fontSize=8, fillColor=INK, textAnchor="middle"))
+            gs.add(String(cx, 5, DIAS[x["dia"].weekday()][:3] + " " + x["dia"].strftime("%d/%m"), fontName="Helvetica", fontSize=7, fillColor=GREY, textAnchor="middle"))
+        story.append(gs)
+
     def rodape(canvas, doc):
         canvas.saveState()
         canvas.setFillColor(PINK)
@@ -494,6 +529,10 @@ def resumo_texto(state, cfg, agora=None):
 def gerar(state, cfg, pasta, base_dir, agora=None):
     """Gera o relatório do dia e devolve o caminho do arquivo."""
     d = coletar(state, cfg, agora)
+    try:
+        d["semana"] = semana(base_dir, d["dia"], cfg)
+    except Exception:
+        d["semana"] = []
     os.makedirs(pasta, exist_ok=True)
     nome = "Relatorio-Caixa-%s" % d["dia"].isoformat()
     try:  # cópia dos números do dia, para comparar com outros dias depois

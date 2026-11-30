@@ -217,3 +217,29 @@ def chave_bairro(s):
     import unicodedata
     t = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode().lower()
     return " ".join(t.split())
+
+
+def mensagem_whatsapp(it, loja="Spaço Pés"):
+    """Texto pronto para mandar à cliente (retirada pronta / entrega agendada)."""
+    nome = (it.get("cliente") or "").strip().split(" ")[0].title() or "tudo bem"
+    try:
+        d = it["data"][8:10] + "/" + it["data"][5:7]
+    except Exception:
+        d = ""
+    if it.get("tipo") == BUSCAR:
+        txt = "Olá, %s! Seu pedido na %s já está pronto para retirada. " % (nome, loja)
+        if not str(it.get("pago") or "").lower().startswith("s"):
+            txt += "O pagamento será feito na retirada%s. " % (" (%s)" % it["pagamento"] if it.get("pagamento") else "")
+        return txt + "Te esperamos! 😊"
+    j = str(it.get("janela") or "")
+    quando = "durante o dia" if e_qualquer(j) else ("às %s" % j if "-" not in j else "entre %s" % j.replace("-", " e "))
+    return "Olá, %s! Sua %s da %s está agendada para %s, %s. Qualquer dúvida é só chamar! 😊" % (nome, str(it.get("tipo", "entrega")).lower().replace("condicional (levar)", "entrega do condicional").replace("condicional (buscar)", "busca do condicional"), loja, d, quando)
+
+
+def link_whatsapp(it, loja="Spaço Pés"):
+    import re as _re
+    from urllib.parse import quote
+    tel = _re.sub(r"\D", "", str(it.get("telefone", "")))
+    if len(tel) < 10:
+        return ""
+    return "https://wa.me/55%s?text=%s" % (tel, quote(mensagem_whatsapp(it, loja)))
