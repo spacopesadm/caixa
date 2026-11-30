@@ -174,6 +174,24 @@ class MainActivity : Activity() {
         s.cacheMode = WebSettings.LOAD_NO_CACHE
         w.addJavascriptInterface(PonteLembretes(applicationContext), "AndroidLembretes")
         w.webViewClient = object : WebViewClient() {
+            /** Links de WhatsApp (e qualquer endereço de fora) abrem no aplicativo certo, não dentro desta tela. */
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                val esq = u.scheme ?: ""
+                val host = u.host ?: ""
+                val zap = host == "wa.me" || host.endsWith("whatsapp.com") || esq == "whatsapp"
+                if (zap) {
+                    val alvo = if (host == "wa.me") Uri.parse("whatsapp://send?phone=" + (u.path ?: "").trim('/') + "&text=" + Uri.encode(u.getQueryParameter("text") ?: "")) else u
+                    try { startActivity(Intent(Intent.ACTION_VIEW, alvo)); return true } catch (e: Exception) { }
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me" + (u.path ?: "") + "?text=" + Uri.encode(u.getQueryParameter("text") ?: "")))); return true } catch (e: Exception) { }
+                    return true
+                }
+                if (esq != "http" && esq != "https") {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) { }
+                    return true
+                }
+                return false
+            }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) falhou()
             }

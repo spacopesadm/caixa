@@ -136,3 +136,6 @@ VERSÃO 31 - MAIS LIMPO, COMPACTO E COM NOVOS ATALHOS
 - No computador (Agenda > Agendados): botão WHATSAPP com a mesma mensagem pronta ("seu pedido está pronto para retirada" ou "sua entrega está agendada para dd/mm...").
 - Cópia de segurança diária automática: pasta "backups" ao lado dos dados, uma por dia, guarda os últimos 14 dias.
 - Relatório do dia (continua em 1 folha): novo quadro "Últimos 7 dias" com o % de tarefas concluídas em cada dia.
+
+VERSÃO 32 - CORREÇÃO DO WHATSAPP NO APLICATIVO DO CELULAR
+- O botão WhatsApp dentro do aplicativo "Entregas Spaço Pés" dava erro ("Página da Web não disponível"). Agora abre direto no WhatsApp com a mensagem pronta. Precisa instalar o APK novo.
