@@ -120,3 +120,11 @@ VERSÃO 29 - CABEÇALHO EM 3 CARTÕES, AVISOS DISCRETOS E RELATÓRIO DE UMA FOLH
 - Cabeçalho do painel em 3 cartões: relógio e funcionário (com o botão "Cliente na frente"), AGENDA grande com a lista "Agenda de hoje" (caixinha marca como feito) e os botões Relatório, Configurações, Horário de hoje e Troca de funcionário.
 - Avisos de entrega pequenos, no canto da tela: só o nome da cliente e a hora. O texto completo (endereço etc.) continua na Agenda e no celular do líder.
 - Relatório do dia em UMA folha: 4 números, 3 gráficos de rosca (tarefas, pontualidade, caixa de hora em hora), resumo, equipe e as tarefas mais demoradas.
+
+VERSÃO 30 - REVISÃO GERAL (BRECHAS CORRIGIDAS)
+- Pendências de dias anteriores: entrega ou "vem buscar" de ontem que ninguém marcou como feita agora gera um resumo no canto da tela, repetido de 2 em 2 horas, até ser marcada.
+- Pedido recusado (ex.: telefone inválido vindo do site): o caixa mostra "Pedido NÃO aceito" com o motivo, em vez de sumir em silêncio.
+- Agendamento repetido (mesmo cliente, mesmo dia e tipo): o computador pergunta antes de salvar e, se vier do site, avisa no caixa.
+- Impressão automática: se a impressora estiver desligada ou sem papel, tenta de novo 3 vezes (1 minuto entre elas). Não imprime mais agendamentos de dias que já passaram (evita "chuva de papel" ao instalar num computador novo).
+- Cópia de segurança automática: cada arquivo de dados guarda a versão anterior (.bak) e o programa a usa se o arquivo principal estragar.
+- Aviso de nova versão: o painel confere no GitHub e avisa quando houver versão mais nova, com botão para baixar.

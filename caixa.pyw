@@ -17,6 +17,7 @@ import math
 import os
 import queue
 import re
+import shutil
 import uuid
 import random
 import socket
@@ -275,11 +276,20 @@ def log(msg):
 
 
 def load_json(path, default):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    """Lê o arquivo; se ele estiver estragado (queda de energia, disco cheio), usa a cópia de segurança (.bak)."""
+    for caminho in (path, path + ".bak"):
+        try:
+            with open(caminho, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+            if caminho != path:
+                log("arquivo estragado, usei a cópia de segurança: " + path)
+            return dados
+        except FileNotFoundError:
+            if caminho == path and not os.path.exists(path + ".bak"):
+                return default
+        except Exception:
+            pass
+    return default
 
 
 def save_json(path, data):
@@ -287,6 +297,11 @@ def save_json(path, data):
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        try:
+            if os.path.exists(path) and os.path.getsize(path) > 2:
+                shutil.copyfile(path, path + ".bak")        # a versão anterior vira cópia de segurança
+        except Exception:
+            pass
         os.replace(tmp, path)
     except Exception:
         log("falha ao salvar " + path + "\n" + traceback.format_exc())
@@ -566,6 +581,7 @@ class App:
         self.next_random = self.sched_random()
         self.start_tray()
         self.root.after(1000, self.tick)
+        self.root.after(20000, self.checar_versao)
         self.root.after(8000, self.startup_tasks)
         self.root.after(1500, self.primeira_execucao)
         self.root.after(3000, self.push_snapshot)
@@ -2379,7 +2395,20 @@ class App:
                 self.agenda = agenda.mesclar(self.agenda, [it])
         except Exception as e:
             log("pedido agenda: %r" % (e,))
+            if isinstance(e, ValueError):
+                i = p.get("item") or {}
+                try:
+                    self.show("Pedido NÃO aceito", "%s (%s): %s. Peça para %s agendar de novo." % (i.get("cliente", "?"), i.get("tipo", ""), e, i.get("vendedor") or "a vendedora"), "tag", 20000, True)
+                    self.avisar_lider("Pedido de agendamento recusado", "%s: %s" % (i.get("cliente", "?"), e), 4)
+                except Exception:
+                    pass
             return False
+        try:
+            dup = self.achar_duplicado(it)
+            if dup and p.get("op") not in ("feito", "apagar"):
+                self.show("Possível agendamento repetido", "%s já tinha %s para %s. Confira na Agenda e exclua um dos dois se for o caso." % (it.get("cliente", ""), dup.get("tipo", ""), dup["data"][8:10] + "/" + dup["data"][5:7]), "tag", 15000, True)
+        except Exception:
+            pass
         save_json(AGENDA_FILE, self.agenda)
         if self.nuvem is not None and self.nuvem.ativo():
             self.nuvem.escrever([("agenda/" + it["id"], it)])
@@ -2388,6 +2417,20 @@ class App:
         if p.get("op") not in ("feito", "apagar"):
             self.auto_imprimir(it, recente=False)       # imprime mesmo que o pedido tenha chegado com o computador desligado
         return True
+
+    def achar_duplicado(self, it):
+        """Outro agendamento vivo do mesmo cliente (telefone igual, ou mesmo nome) no mesmo dia e tipo."""
+        if not it or it.get("tipo") not in (list(agenda.TIPOS_ENTREGA) + [agenda.BUSCAR]):
+            return None
+        tel = re.sub(r"\D", "", str(it.get("telefone", "")))
+        nome = agenda.chave_bairro(str(it.get("cliente", "")))
+        for x in agenda.da_data(self.agenda, it["data"]):
+            if x["id"] == it["id"] or x.get("tipo") != it.get("tipo"):
+                continue
+            t2 = re.sub(r"\D", "", str(x.get("telefone", "")))
+            if (tel and t2 and tel == t2) or (nome and nome == agenda.chave_bairro(str(x.get("cliente", "")))):
+                return x
+        return None
 
     def lista_vendedores(self):
         """Nomes de vendedores guardados (cadastrados + os que já agendaram), sem repetir."""
@@ -2521,13 +2564,15 @@ class App:
             from tkinter import messagebox
             messagebox.showerror("Não consegui imprimir", str(e))
 
-    def auto_imprimir(self, it, recente=True):
+    def auto_imprimir(self, it, recente=True, tentativa=1):
         """Impressão automática do endereço quando o vendedor agenda (só no computador onde isso está ligado)."""
         busca = it.get("tipo") == (agenda.BUSCAR if agenda else "")
         if not self.cfg.get("imprimir_auto") or (it.get("tipo") not in (agenda.TIPOS_ENTREGA if agenda else []) and not busca) or (not busca and not it.get("endereco")):
             return
         if it["id"] in self.impressos or it.get("apagado") or it.get("feito"):
             return
+        if str(it.get("data", "")) < today():
+            return                         # agendamento de dia que já passou (ex.: pedidos antigos ao instalar num computador novo): não imprime
         if recente and time.time() * 1000 - int(it.get("mod", 0)) > 15 * 60 * 1000:
             return                         # item antigo (sincronização ao abrir o programa): não imprime de novo
         self.impressos.add(it["id"])
@@ -2545,7 +2590,14 @@ class App:
                 self.root.after(0, lambda: self.show("Impresso", "%s - %s (%s)" % (dados["tipo"], dados.get("cliente", ""), dados.get("bairro", "")), "joy", 5000, True))
             except Exception as e:
                 msg = str(e)
-                self.root.after(0, lambda: self.show("Não consegui imprimir a entrega", "%s. Use \"Imprimir endereço\" na Agenda." % msg, "tag", 12000, True))
+                if tentativa < 3:                        # impressora desligada/sem papel: tenta de novo em 1 minuto, até 3 vezes
+                    def de_novo():
+                        self.impressos.discard(dados["id"])
+                        self.auto_imprimir(dados, recente=False, tentativa=tentativa + 1)
+                    self.root.after(0, lambda: self.show("Impressora não respondeu", "%s. Vou tentar de novo em 1 minuto (%d de 3)." % (msg, tentativa), "tag", 8000, True))
+                    self.root.after(60000, de_novo)
+                else:
+                    self.root.after(0, lambda: self.show("Não consegui imprimir", "%s. Use \"Imprimir\" na Agenda quando a impressora estiver pronta." % msg, "tag", 15000, True))
         threading.Thread(target=trabalho, daemon=True).start()
 
     def ag_imprimir_roteiro(self, iso):
@@ -2608,9 +2660,58 @@ class App:
         if e["n"] == 1:
             self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo_completo, 4)
 
+    def checar_versao(self):
+        """Pergunta ao GitHub se existe versão mais nova e avisa uma vez por versão (o exe se instala sozinho ao abrir)."""
+        atual = versao_atual()
+        if not atual:
+            return
+
+        def trabalho():
+            try:
+                import urllib.request
+                req = urllib.request.Request("https://api.github.com/repos/spacopesadm/caixa/releases/latest",
+                                             headers={"User-Agent": "PainelDoCaixa", "Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    nova = int(str(json.loads(r.read().decode("utf-8")).get("tag_name", "v0")).lstrip("v"))
+                if nova > atual and nova != getattr(self, "versao_avisada", 0):
+                    self.versao_avisada = nova
+
+                    def mostrar():
+                        import webbrowser
+                        self.card("br", 340, BLUE, "#FFFFFF", "Nova versão do painel", "Versão %d disponível (você está na %d). Baixe, dê dois cliques e pronto: ele se atualiza sozinho." % (nova, atual),
+                                  [("Baixar", lambda: webbrowser.open("https://github.com/spacopesadm/caixa/releases/latest/download/PainelDoCaixa.exe")), ("Depois", None)], text_size=12)
+                    self.root.after(0, mostrar)
+            except Exception:
+                pass
+        threading.Thread(target=trabalho, daemon=True).start()
+        self.root.after(6 * 3600 * 1000, self.checar_versao)
+
+    def tick_pendencias(self):
+        """Entregas/retiradas de dias anteriores que ninguém marcou como feitas: um resumo de tempos em tempos (não some sozinho)."""
+        if time.time() < getattr(self, "pend_next", 0):
+            return
+        hoje = dt.date.today()
+        limite = (hoje - dt.timedelta(days=7)).isoformat()
+        tipos = list(agenda.TIPOS_ENTREGA) + [agenda.BUSCAR]
+        antigos = [x for x in agenda.vivos(self.agenda) if limite <= x["data"] < hoje.isoformat() and not x.get("feito") and x.get("tipo") in tipos]
+        if not antigos:
+            self.pend_next = time.time() + 600
+            return
+        antigos.sort(key=lambda x: x["data"])
+        self.pend_next = time.time() + max(15, int(self.cfg.get("qualquer_repetir_minutos", 120))) * 60
+        nomes = ["%s (%s/%s)" % ((x.get("cliente") or x["titulo"])[:22], x["data"][8:10], x["data"][5:7]) for x in antigos[:4]]
+        txt = ", ".join(nomes) + (" e mais %d" % (len(antigos) - 4) if len(antigos) > 4 else "")
+        self.alarm(1)
+        self.card("br", 340, PINK, "#FFFFFF", "%d pendente(s) de dias anteriores" % len(antigos), txt,
+                  [("Abrir Agenda", self.open_agenda), ("Depois", None)], text_size=12)
+
     def tick_agenda(self):
         if agenda is None:
             return
+        try:
+            self.tick_pendencias()
+        except Exception:
+            log("pendencias: " + traceback.format_exc())
         agora = time.time()
         for it in agenda.da_data(self.agenda, today()):
             if it.get("feito"):
@@ -3054,6 +3155,11 @@ class App:
             except ValueError as ex:
                 msg.configure(text=str(ex), fg=RED)
                 return
+            if not edit["id"]:
+                dup = self.achar_duplicado(novo)
+                if dup and not messagebox.askyesno("Já existe um parecido", "%s já tem %s agendado para esse dia (%s).\n\nAgendar mesmo assim?" %
+                                                   (novo.get("cliente", ""), dup.get("tipo", "").lower(), dup.get("janela") or dup.get("hora", "")), parent=w):
+                    return
             if edit["id"]:
                 self.ag_est.pop(edit["id"], None)
             self.ag_gravar(novo)
@@ -3910,6 +4016,14 @@ def falar_com_instancia(msg, espera=0.0):
         return True
     except OSError:
         return False
+
+
+def versao_atual():
+    try:
+        with open(recurso("versao.txt"), "r", encoding="utf-8") as f:
+            return int(f.read().strip())
+    except Exception:
+        return 0                                   # rodando pelo código-fonte: sem verificação
 
 
 def recurso(nome):
