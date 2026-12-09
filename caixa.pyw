@@ -2439,12 +2439,12 @@ class App:
         """Outro agendamento vivo do mesmo cliente (telefone igual, ou mesmo nome) no mesmo dia e tipo."""
         if not it or it.get("tipo") not in (list(agenda.TIPOS_ENTREGA) + [agenda.BUSCAR]):
             return None
-        tel = re.sub(r"\D", "", str(it.get("telefone", "")))
+        tel = agenda.limpa_tel(it.get("telefone", ""))
         nome = agenda.chave_bairro(str(it.get("cliente", "")))
         for x in agenda.da_data(self.agenda, it["data"]):
             if x["id"] == it["id"] or x.get("tipo") != it.get("tipo"):
                 continue
-            t2 = re.sub(r"\D", "", str(x.get("telefone", "")))
+            t2 = agenda.limpa_tel(x.get("telefone", ""))
             if (tel and t2 and tel == t2) or (nome and nome == agenda.chave_bairro(str(x.get("cliente", "")))):
                 return x
         return None
@@ -2510,7 +2510,7 @@ class App:
             janela = agenda.parse_hora(pega("janela"))                         # horário específico (ex.: 14:30)
         if dt.datetime.strptime(data, "%Y-%m-%d").weekday() not in (self.cfg.get("dias_entrega") or []):
             raise ValueError("dia sem entregas")
-        tel = re.sub(r"\D", "", pega("telefone"))
+        tel = agenda.limpa_tel(pega("telefone"))
         if len(tel) < 10 or len(tel) > 11:
             raise ValueError("telefone inválido")
         tel_fmt = "(%s) %s-%s" % (tel[:2], tel[2:-4], tel[-4:])
@@ -2553,7 +2553,7 @@ class App:
         forma = pega("pagamento")
         if pago == "Sim" and not forma:
             raise ValueError("falta como foi o pagamento")
-        tel = re.sub(r"\D", "", pega("telefone"))
+        tel = agenda.limpa_tel(pega("telefone"))
         if tel and not (10 <= len(tel) <= 11):
             raise ValueError("telefone inválido")
         tel_fmt = ("(%s) %s-%s" % (tel[:2], tel[2:-4], tel[-4:])) if tel else ""
@@ -2652,22 +2652,32 @@ class App:
         e["next"] = time.time() + self.cfg.get("adiar_minutos", 5) * 60
         self.ag_fechar(iid)
 
+    def min_para(self, it):
+        """Minutos que faltam de verdade para o horário do item (nunca negativo)."""
+        try:
+            alvo = dt.datetime.strptime(it["data"] + " " + it["hora"], "%Y-%m-%d %H:%M")
+            return max(0, int(round((alvo - dt.datetime.now()).total_seconds() / 60.0)))
+        except Exception:
+            return int(it.get("antes", 0))
+
     def ag_mostrar(self, it, pre=False, atraso=0.0):
         e = self.ag_est[it["id"]]
         self.ag_fechar(it["id"])
         corpo_completo = it["titulo"] + ("\n" + it["detalhe"] if it.get("detalhe") else "")
         # na tela do caixa só o essencial (nome e hora); o texto completo continua indo para o celular do líder
-        if it.get("tipo") in agenda.TIPOS_ENTREGA or it.get("tipo") == agenda.BUSCAR:
-            corpo = it.get("cliente") or it["titulo"]
+        if it.get("tipo") == agenda.BUSCAR:
+            corpo = "%s\nQuem busca: %s · %s" % (it.get("cliente") or it["titulo"], it.get("quem_busca") or "a própria cliente", agenda.texto_pagamento(it))
+        elif it.get("tipo") in agenda.TIPOS_ENTREGA:
+            corpo = (it.get("cliente") or it["titulo"]) + (("\n" + it["bairro"]) if it.get("bairro") else "") + (("  ·  " + it["vendedor"]) if it.get("vendedor") else "")
         else:
             corpo = it["titulo"]
         iid = it["id"]
         hora_txt = "qualquer horário" if agenda.e_qualquer(it.get("janela")) else it["hora"]
         if pre:
             self.beep(0)
-            e["pop"] = self.card("br", 340, ROXO if it.get("janela") else BLUE, "#FFFFFF", "Daqui a %d min · %s · %s" % (int(it.get("antes", 0)), it["tipo"], hora_txt), corpo,
+            e["pop"] = self.card("br", 340, ROXO if it.get("janela") else BLUE, "#FFFFFF", "Daqui a %d min · %s · %s" % (self.min_para(it), it["tipo"], hora_txt), corpo,
                                  [("Ok", None), ("Já fiz", lambda: self.ag_feito(iid))], text_size=12)
-            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (int(it.get("antes", 0)), it["hora"], corpo_completo), 3)
+            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (self.min_para(it), it["hora"], corpo_completo), 3)
             return
         cor = RED if atraso >= 15 else (ROXO if it.get("janela") else PINK)
         if atraso >= 15:

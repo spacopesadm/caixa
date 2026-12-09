@@ -119,7 +119,7 @@ function montarForm(){
   document.getElementById("f_tipo").addEventListener("change",trocaTipo);
   document.getElementById("f_pago").addEventListener("change",function(){document.getElementById("i_forma").textContent=this.value==="Sim"?"*":""});
   document.getElementById("f_tel").addEventListener("input",function(ev){
-    var d=this.value.replace(/\D/g,"").slice(0,11),o=d;
+    var d=limpaTel(this.value),o=d;
     if(d.length>2)o="("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+(d.length>(d.length>10?7:6)?"-"+d.slice(d.length>10?7:6):"");
     this.value=o});
   document.getElementById("f_cep").addEventListener("input",function(){var d=this.value.replace(/\D/g,"").slice(0,8);this.value=d.length>5?d.slice(0,5)+"-"+d.slice(5):d});
@@ -202,7 +202,7 @@ function enviar(){
   var s=S.snap;if(!s){msg("Sem conexão com o caixa. Tente de novo.",true);return}
   var f={vendedor:val("f_vend").trim(),tipo:val("f_tipo"),cliente:val("f_cliente").trim(),telefone:val("f_tel"),bairro:val("f_bairro").trim(),
          endereco:val("f_end").trim(),referencia:val("f_ref").trim(),cep:val("f_cep"),data:val("f_data"),janela:val("f_jan"),detalhe:val("f_det").trim()};
-  var tel=f.telefone.replace(/\D/g,""),busca=f.tipo==="Vem buscar";
+  var tel=limpaTel(f.telefone),busca=f.tipo==="Vem buscar";
   if(!f.vendedor)return msg("Escreva o nome do vendedor.",true);
   if(!f.cliente)return msg("Escreva o nome do cliente.",true);
   if(busca){
@@ -264,14 +264,18 @@ window.editar=function(id){
 window.feito=function(id){
   var ts=Date.now();S.env["x|"+id]=1;desenhaLista();
   put("pedidos/"+iso(new Date())+"/ag"+ts+"x"+Math.random().toString(36).slice(2,6),{k:"ag",op:"feito",id:id,ts:ts}).catch(function(){delete S.env["x|"+id];desenhaLista()})};
+function limpaTel(v){var d=String(v||"").replace(/\D/g,"");if(d.length>11)d=d.replace(/^0+/,"");if(d.length>11&&d.indexOf("55")===0)d=d.slice(2);return d.slice(0,11)}
+function lojaCerta(l){l=String(l||"").trim();return(!l||/^spa[çc]o?\s*p[eé]s$/i.test(l))?"Spaço Pés":l}
 function zapLink(x){
-  var tel=String(x.telefone||"").replace(/\D/g,"");if(tel.length<10)return "";
-  var loja=(S.snap&&S.snap.loja)||"Spaço Pés",nome=String(x.cliente||"").trim().split(" ")[0],t;
+  var tel=limpaTel(x.telefone);if(tel.length<10)return "";
+  var loja=lojaCerta(S.snap&&S.snap.loja),nome=String(x.cliente||"").trim().split(" ")[0],t;
   nome=nome?nome.charAt(0).toUpperCase()+nome.slice(1).toLowerCase():"tudo bem";
   if(x.tipo==="Vem buscar"){t="Olá, "+nome+"! Seu pedido na "+loja+" já está pronto para retirada. "+
     (String(x.pago||"").toLowerCase().charAt(0)==="s"?"":"O pagamento será feito na retirada"+(x.pagamento?" ("+x.pagamento+")":"")+". ")+"Te esperamos! 😊"}
-  else{var j=String(x.janela||""),q=j==="Qualquer horário"?"durante o dia":(j.indexOf("-")<0?"às "+j:"entre "+j.replace("-"," e "));
-    t="Olá, "+nome+"! Sua "+String(x.tipo||"entrega").toLowerCase()+" da "+loja+" está agendada para "+brData(x.data)+", "+q+". Qualquer dúvida é só chamar! 😊"}
+  else{var j=String(x.janela||""),q=j==="Qualquer horário"?"durante o dia":(j.indexOf("-")<0?"às "+j:"entre "+j.replace("-"," e ")),d=brData(x.data);
+    if(x.tipo==="Condicional (Levar)")t="Olá, "+nome+"! Vamos levar o seu condicional da "+loja+" no dia "+d+", "+q+". Qualquer dúvida é só chamar! 😊";
+    else if(x.tipo==="Condicional (Buscar)")t="Olá, "+nome+"! Vamos buscar o seu condicional da "+loja+" no dia "+d+", "+q+". Qualquer dúvida é só chamar! 😊";
+    else t="Olá, "+nome+"! Sua "+(x.tipo==="Troca"?"troca":"entrega")+" da "+loja+" está agendada para "+d+", "+q+". Qualquer dúvida é só chamar! 😊"}
   return "https://wa.me/55"+tel+"?text="+encodeURIComponent(t)}
 window.cancelar=function(id){
   var s=S.snap;if(!s||!confirm("Cancelar este agendamento?"))return;

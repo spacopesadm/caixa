@@ -139,3 +139,9 @@ VERSÃO 31 - MAIS LIMPO, COMPACTO E COM NOVOS ATALHOS
 
 VERSÃO 32 - CORREÇÃO DO WHATSAPP NO APLICATIVO DO CELULAR
 - O botão WhatsApp dentro do aplicativo "Entregas Spaço Pés" dava erro ("Página da Web não disponível"). Agora abre direto no WhatsApp com a mensagem pronta. Precisa instalar o APK novo.
+
+VERSÃO 33 - TELEFONE, AVISOS E WHATSAPP
+- Telefone: pode colar direto do WhatsApp (+55 33 98706-3310, +5533987063310...). O +55 é retirado sozinho e fica (33) 98706-3310. Vale no celular e no computador.
+- Avisos da entrega mais precisos: mostram nome, bairro e vendedor (Vem buscar: quem busca e se está pago); o "Daqui a X min" agora é o tempo real que falta.
+- Mensagem do WhatsApp: nome da loja corrigido (Spaço Pés, mesmo que esteja digitado errado em Configurações > Loja) e textos próprios para Condicional (levar), Condicional (buscar) e Troca.
+- Condicional (Levar) e Condicional (Buscar) estão na lista "O que é", no celular e no computador.
