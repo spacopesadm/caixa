@@ -157,3 +157,6 @@ VERSÃO 35 - LEITURA DE ENDEREÇO MAIS ESPERTA
 - Rua já entregue antes: o bairro e o CEP vêm do cadastro de ruas.
 - Entende "casa de baixo/de cima/fundos/frente" como complemento (não vira mais bairro) e deixa o nome do cliente só quando realmente parece um nome.
 - Se a rua vier sem a palavra Rua/Avenida (ex.: "Cento e dezenove 48"), coloca "Rua" na frente.
+
+VERSÃO 36 - BAIRRO NÃO VIRA MAIS NOME DO CLIENTE
+- Quando a primeira linha da mensagem tem uma palavra só (ex.: "Azteca") ou começa como bairro (Jardim, Vila, Boa..., São...), ela vai para o campo Bairro, mesmo que o bairro ainda não esteja cadastrado. Duas ou mais palavras (ex.: "Joana Silva") continuam sendo o nome do cliente.

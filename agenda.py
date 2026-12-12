@@ -287,8 +287,13 @@ def parse_endereco(texto, bairros_conhecidos=(), ruas=()):
     partes = [x.strip() for x in t.split("|") if x.strip(" ,;-")]
     if len(partes) > 1 and "cliente" not in r and not _re.search(r"\d", partes[0]) \
             and not _re.search(r"(?i)\bbairro\b", partes[0]) and len(partes[0].split()) <= 4 \
-            and not _re.match(r"(?i)(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)\b", partes[0]):
-        r["cliente"] = partes.pop(0)
+            and not _re.match(r"(?i)(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|bairro|pr[óo]ximo|perto|ao lado|em frente)\b", partes[0]):
+        # uma palavra só (ou começo típico de bairro) é bairro; duas ou mais palavras = nome do cliente
+        if len(partes[0].split()) == 1 or _re.match(r"(?i)(jardim|vila|parque|residencial|loteamento|conjunto|bela|santa|santo|s[ãa]o|nova|novo|alto|bom|boa|centro)\b", partes[0]):
+            if "bairro" not in r:
+                r["bairro"] = partes.pop(0)
+        else:
+            r["cliente"] = partes.pop(0)
     t = " | ".join(partes)
     # 3) ponto de referência (do "próximo a..." até o fim)
     m = _re.search(r"(?i)[\s,;|-]*\b(pr[óo]ximo|perto|ao lado|em frente|atr[aá]s d|esquina|do lado|refer[êe]ncia|ref(?=\s*[:.]))\b.*$", t)

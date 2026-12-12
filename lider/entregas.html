@@ -316,7 +316,9 @@ function lerEndereco(texto,bairrosConhecidos,ruas){
         var pm=antes.match(/(?:\b(?:no|na|em)\s+)?(?:\bbairro\s+)?(?:\b(?:do|da|de|dos|das)\s+)?$/),cut=pm?pm.index:ini;
         r.bairro=lista[li];t=t.slice(0,cut)+" "+t.slice(fim);break}}}
   var partes=t.split("|").map(function(x){return x.trim()}).filter(function(x){return x.replace(/[ ,;-]/g,"")});
-  if(partes.length>1&&!r.cliente&&!/\d/.test(partes[0])&&!/\bbairro\b/i.test(partes[0])&&partes[0].split(/\s+/).length<=4&&!/^(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)(?![A-Za-zÀ-ú])/i.test(partes[0]))r.cliente=partes.shift();
+  if(partes.length>1&&!r.cliente&&!/\d/.test(partes[0])&&!/\bbairro\b/i.test(partes[0])&&partes[0].split(/\s+/).length<=4&&!/^(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|bairro|pr[óo]ximo|perto|ao lado|em frente)(?![A-Za-zÀ-ú])/i.test(partes[0])){
+    if(partes[0].split(/\s+/).length===1||/^(jardim|vila|parque|residencial|loteamento|conjunto|bela|santa|santo|s[ãa]o|nova|novo|alto|bom|boa|centro)(?![A-Za-zÀ-ú])/i.test(partes[0])){if(!r.bairro)r.bairro=partes.shift()}
+    else r.cliente=partes.shift()}
   t=partes.join(" | ");
   m=t.match(/[\s,;|-]*\b(pr[óo]ximo|perto|ao lado|em frente|atr[aá]s d|esquina|do lado|refer[êe]ncia|ref(?=\s*[:.]))(?![A-Za-zÀ-ú]).*$/i);
   if(m){var ref=m[0].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/^(refer[êe]ncia|ref)\s*[:.]?\s*/i,"");if(!r.referencia)r.referencia=ref;t=t.slice(0,m.index)}
