@@ -145,3 +145,9 @@ VERSÃO 33 - TELEFONE, AVISOS E WHATSAPP
 - Avisos da entrega mais precisos: mostram nome, bairro e vendedor (Vem buscar: quem busca e se está pago); o "Daqui a X min" agora é o tempo real que falta.
 - Mensagem do WhatsApp: nome da loja corrigido (Spaço Pés, mesmo que esteja digitado errado em Configurações > Loja) e textos próprios para Condicional (levar), Condicional (buscar) e Troca.
 - Condicional (Levar) e Condicional (Buscar) estão na lista "O que é", no celular e no computador.
+
+VERSÃO 34 - ENDEREÇO SEPARADO, CADASTRO DE RUAS E MENSAGEM DO WHATSAPP
+- Endereço agora tem 3 campos: Endereço (só a rua), Número (aceita "307 (Condomínio Luzia)" ou "s/n") e Complemento ("Bloco 10, Ap 101"). Saem assim também no cupom impresso.
+- Colar a mensagem do cliente: no celular, cole no quadro "Copiou a mensagem do cliente?"; no computador, copie a mensagem e clique em "Colar mensagem do WhatsApp" (ou cole direto no campo Endereço). O sistema separa nome, telefone (+55 é retirado), rua, número, condomínio, bloco/apto, bairro, CEP e ponto de referência. Sempre confira antes de salvar.
+- Cadastro de ruas: cada entrega salva a rua com bairro e CEP. Na próxima vez, ao digitar a rua aparece a lista; escolhendo, o bairro e o CEP vêm sozinhos. Fica no arquivo ruas.json (entra no backup diário).
+- Entregas antigas continuam aparecendo normalmente (o endereço antigo, que já tinha tudo junto, é mantido).

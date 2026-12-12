@@ -13,7 +13,7 @@ TIPOS_ENTREGA = ["Entrega", "Condicional (Levar)", "Condicional (Buscar)", "Troc
 BUSCAR = "Vem buscar"        # a cliente (ou alguém por ela) vem buscar na loja: sem endereço, com controle de pagamento
 FORMAS_PAGTO = ["Pix", "Cartão de débito", "Cartão de crédito", "Dinheiro", "Link de pagamento", "Outra forma"]
 TIPOS = TIPOS_ENTREGA + [BUSCAR, "Condicional", "Buscar condicional", "Atendimento", "Lembrete", "Aviso"]
-EXTRAS = ("cliente", "bairro", "cep", "telefone", "vendedor", "janela", "zona", "tempo", "endereco", "referencia", "obs", "quem_busca", "pago", "pagamento")
+EXTRAS = ("cliente", "bairro", "cep", "telefone", "vendedor", "janela", "zona", "tempo", "endereco", "numero", "complemento", "referencia", "obs", "quem_busca", "pago", "pagamento")
 ANTES = [0, 5, 10, 15, 30, 60]
 
 
@@ -186,8 +186,18 @@ def texto_pagamento(it):
     return "A PAGAR na retirada" + (" (%s)" % forma if forma else "")
 
 
+def endereco_completo(it):
+    """Rua, número e complemento numa linha só (itens antigos têm tudo no campo 'endereco')."""
+    t = str(it.get("endereco", "") or "").strip()
+    if it.get("numero"):
+        t += ", " + str(it["numero"]).strip()
+    if it.get("complemento"):
+        t += " - " + str(it["complemento"]).strip()
+    return t
+
+
 def linha_endereco(it):
-    t = it.get("endereco", "")
+    t = endereco_completo(it)
     if it.get("referencia"):
         t += " - ref.: %s" % it["referencia"]
     if it.get("obs"):
@@ -195,6 +205,143 @@ def linha_endereco(it):
     return t.strip()
 
 
+_MIUDAS = {"de", "da", "do", "das", "dos", "e"}
+
+
+def titulo(txt):
+    """Primeira letra maiúscula em cada palavra (de/da/do/e ficam minúsculas)."""
+    out = []
+    for i, w in enumerate(str(txt or "").strip().split()):
+        lw = w.lower()
+        out.append(lw if (i > 0 and lw in _MIUDAS) else lw[:1].upper() + lw[1:])
+    return " ".join(out)
+
+
+def parse_endereco(texto, bairros_conhecidos=()):
+    """Lê uma mensagem de WhatsApp com endereço e separa: cliente, telefone, rua, numero, complemento, bairro, cep, referencia.
+    Só devolve o que achou. (Existe a mesma lógica em lider/entregas.html: mantenha as duas iguais.)"""
+    import re as _re
+    r = {}
+    t = str(texto or "").replace("\r", "\n")
+    # 1) linhas com rótulo ("Bairro: Centro")
+    rot = {"nome": "cliente", "cliente": "cliente", "telefone": "telefone", "tel": "telefone", "celular": "telefone", "whatsapp": "telefone", "whats": "telefone",
+           "endereco": "rua", "endereço": "rua", "rua": "rua", "bairro": "bairro", "cep": "cep", "complemento": "complemento", "comp": "complemento",
+           "numero": "numero", "número": "numero", "n": "numero", "referencia": "referencia", "referência": "referencia", "ponto de referencia": "referencia",
+           "ponto de referência": "referencia", "ref": "referencia", "obs": "obs"}
+    sobra = []
+    for linha in t.split("\n"):
+        m = _re.match(r"^\s*([A-Za-zÀ-ú ]{1,22}?)\s*[:\-–]\s*(.+?)\s*$", linha)
+        if m and m.group(1).strip().lower() in rot:
+            k = rot[m.group(1).strip().lower()]
+            v = m.group(2).strip()
+            if k == "rua" and m.group(1).strip().lower() == "rua":
+                v = "Rua " + v
+            r[k] = v
+        elif linha.strip():
+            sobra.append(linha.strip())
+    t = " | ".join(sobra)
+    if "rua" in r:                      # endereço rotulado que ainda traz número/bairro
+        t = (r.pop("rua") + (" | " + t if t else ""))
+    # 2) telefone e CEP
+    m = _re.search(r"(^|[^\d])((?:\+?\s*55[\s.-]*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4})(?!\d)", t)
+    if m and 10 <= len(limpa_tel(m.group(2))) <= 11:
+        r.setdefault("telefone", limpa_tel(m.group(2)))
+        t = t[:m.start(2)] + " " + t[m.end(2):]
+    m = _re.search(r"\b\d{5}-\d{3}\b", t) or _re.search(r"(?i)\bcep\s*:?\s*(\d{8})\b", t)
+    if m:
+        r.setdefault("cep", _re.sub(r"\D", "", m.group(0)))
+        t = t[:m.start()] + " " + t[m.end():]
+    if "telefone" in r:
+        r["telefone"] = limpa_tel(r["telefone"])
+    if "cep" in r:
+        r["cep"] = _re.sub(r"\D", "", r["cep"])[:8]
+    # 2b) primeira linha sem número e que não é rua = nome do cliente
+    partes = [x.strip() for x in t.split("|") if x.strip(" ,;-")]
+    if len(partes) > 1 and "cliente" not in r and not _re.search(r"\d", partes[0]) \
+            and not _re.match(r"(?i)(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)\b", partes[0]):
+        r["cliente"] = partes.pop(0)
+    t = " | ".join(partes)
+    # 3) ponto de referência (do "próximo a..." até o fim)
+    m = _re.search(r"(?i)[\s,;|-]*\b(pr[óo]ximo|perto|ao lado|em frente|atr[aá]s d|esquina|do lado|refer[êe]ncia|ref(?=\s*[:.]))\b.*$", t)
+    if m:
+        ref = m.group(0).strip(" ,;|-")
+        ref = _re.sub(r"(?i)^(refer[êe]ncia|ref)\s*[:.]?\s*", "", ref)
+        r.setdefault("referencia", ref)
+        t = t[:m.start()]
+    # 4) condomínio / residencial / edifício
+    cond = ""
+    m = _re.search(r"(?i)\b(condom[ií]nio|residencial|edif[ií]cio|cond\.)\s+([A-Za-zÀ-ú' ]+?)(?=\s*(?:[,;|(]|\d|\bbairro\b|\bbloco\b|\bapto?\b|\bap\b|$))", t)
+    if m:
+        palavra = m.group(1).lower()
+        palavra = "Residencial" if palavra.startswith("resid") else ("Edifício" if palavra.startswith("edif") else "Condomínio")
+        cond = palavra + " " + titulo(m.group(2))
+        t = t[:m.start()] + " " + t[m.end():]
+    # 5) complemento: bloco, apartamento, casa, torre...
+    comp = []
+    def _c(mm):
+        comp.append(titulo(mm.group(1).replace(".", "")) + " " + mm.group(3).upper())
+        return " "
+    t = _re.sub(r"(?i)\b(bloco|bl|torre|apartamento|apto|apt|ap|casa|sala|loja|lote|quadra|qd|lt)\.?\s*(n[º°o.]?\s*)?(\d+[A-Za-z]?|[A-Za-z])\b", _c, t)
+    if comp:
+        r["complemento"] = ", ".join(([r["complemento"]] if r.get("complemento") else []) + [c.replace("Apto ", "Ap ").replace("Apt ", "Ap ").replace("Apartamento ", "Ap ").replace("Bl ", "Bloco ") for c in comp])
+    t = _re.sub(r"\s+", " ", t).strip(" ,;|-")
+    # 6) bairro escrito ("bairro atalaia")
+    m = _re.search(r"(?i)[\s,;|-]*\bbairro\s*[:\-]?\s*([^,;|]+)", t)
+    if m:
+        r.setdefault("bairro", m.group(1).strip())
+        t = (t[:m.start()] + " " + t[m.end():]).strip(" ,;|-")
+    # 7) rua + número (+ bairro que vem depois do número)
+    nums = list(_re.finditer(r"(?i)(?:\b(?:n[º°o.]?|n[úu]mero|num\.?)\s*)?\b(\d+[A-Za-z]?|s/n|sem n[úu]mero)\b", t))
+    esc = None
+    for mm in nums:
+        com_rotulo = bool(_re.match(r"(?i)(n[º°o.]?|n[úu]mero|num\.?)\s*\d|(n[º°o.]?|n[úu]mero|num\.?)\s*(s/n|sem)", mm.group(0)))
+        if com_rotulo:
+            esc = mm
+            break
+    if esc is None:
+        for mm in reversed(nums):
+            depois = t[mm.end():mm.end() + 4].lower()
+            antes = t[:mm.start()].strip()
+            if depois.startswith(" de ") and len(nums) > 1:
+                continue
+            if antes:
+                esc = mm
+                break
+    if esc is not None:
+        rua = t[:esc.start()].strip(" ,;|-")
+        rua = _re.sub(r"(?i)[\s,]+(n[º°o.]?|n[úu]mero|num\.?)$", "", rua).strip(" ,;|-")
+        resto = t[esc.end():].strip(" ,;|-")
+        resto = _re.sub(r"(?i)^(no|na|em|bairro)\s+", "", resto).strip(" ,;|-")
+        r["numero"] = esc.group(1).replace("sem número", "s/n").replace("sem numero", "s/n")
+        if rua:
+            r["rua"] = rua
+        if resto and "bairro" not in r:
+            r["bairro"] = resto
+    elif t:
+        r.setdefault("rua", t)
+    if cond:
+        r["numero"] = (r.get("numero", "") + " (" + cond + ")").strip()
+    # 8) limpar e padronizar
+    if r.get("rua"):                    # "Maria Rua B": o que vem antes da palavra Rua/Avenida... é o nome
+        m = _re.match(r"(?i)^(\D+?)\s+((?:rua|avenida|av\.?|travessa|alameda|estrada|rodovia|pra[çc]a|beco)\s.*)$", r["rua"])
+        if m and "cliente" not in r:
+            r["cliente"], r["rua"] = m.group(1).strip(" ,;|-"), m.group(2)
+    if r.get("rua"):
+        r["rua"] = titulo(_re.sub(r"(?i)^(r\.?|av\.?)\s+", lambda m: "Rua " if m.group(1).lower().startswith("r") else "Avenida ", r["rua"]))
+    if r.get("bairro"):
+        b = r["bairro"].strip()
+        for nome in bairros_conhecidos:
+            if chave_bairro(nome) == chave_bairro(b):
+                b = nome
+                break
+        else:
+            b = titulo(b)
+        r["bairro"] = b
+    elif r.get("rua") is not None:
+        pass
+    if r.get("cliente"):
+        r["cliente"] = titulo(r["cliente"])
+    return {k: v for k, v in r.items() if v not in (None, "")}
 def roteiro_texto(lista, iso):
     """Roteiro do dia para imprimir/copiar: por horário, um cliente por linha (com o endereço logo abaixo)."""
     grupos = roteiro_grupos(lista, iso)

@@ -78,6 +78,7 @@ LOG_FILE = os.path.join(BASE, "erro.log")
 PLACAR_FILE = os.path.join(BASE, "placar.json")
 ENVIOS_FILE = os.path.join(BASE, "envios_pendentes.json")
 AGENDA_FILE = os.path.join(BASE, "agenda.json")
+RUAS_FILE = os.path.join(BASE, "ruas.json")
 IMPRESSOS_FILE = os.path.join(BASE, "impressos.json")
 ARVORE_FILE = os.path.join(BASE, "rede_arvore.json")
 PRAZO_MIN, LEVE_MIN = 5, 15          # até 5 min: no prazo; até 15 min: atraso leve
@@ -2463,7 +2464,44 @@ class App:
     def entregas_cfg(self):
         return {"janelas": list(self.cfg.get("janelas_entrega") or []), "dias": list(self.cfg.get("dias_entrega") or []),
                 "vendedores": self.lista_vendedores(),
-                "bairros_extra": [dict(e) for e in (self.cfg.get("bairros_extra") or []) if isinstance(e, dict) and e.get("bairro")]}
+                "bairros_extra": [dict(e) for e in (self.cfg.get("bairros_extra") or []) if isinstance(e, dict) and e.get("bairro")],
+                "ruas": [[r["rua"], r.get("bairro", ""), r.get("cep", "")] for r in sorted(self.ruas_lista(), key=lambda r: (-int(r.get("n", 1)), r["rua"]))[:400]]}
+
+    def ruas_lista(self):
+        """Cadastro de ruas já usadas nas entregas (rua, bairro, CEP): sugere e preenche na próxima vez."""
+        if getattr(self, "_ruas", None) is None:
+            self._ruas = [r for r in load_json(RUAS_FILE, []) if isinstance(r, dict) and r.get("rua")]
+            if not self._ruas and agenda is not None:                        # primeira vez: aproveita o que já está na agenda
+                try:
+                    for x in self.agenda:
+                        if x.get("tipo") in agenda.TIPOS_ENTREGA and x.get("endereco") and x.get("bairro"):
+                            d = agenda.parse_endereco(x["endereco"]) if not x.get("numero") else {"rua": x["endereco"], "numero": x["numero"]}
+                            if d.get("rua") and d.get("numero"):
+                                self.aprender_rua(d["rua"], x["bairro"], x.get("cep", ""), salvar=False)
+                    save_json(RUAS_FILE, self._ruas)
+                except Exception:
+                    log("ruas seed: " + traceback.format_exc())
+        return self._ruas
+
+    def aprender_rua(self, rua, bairro, cep="", salvar=True):
+        rua = agenda.titulo(rua) if rua == rua.lower() else str(rua).strip()
+        if len(rua) < 3:
+            return
+        lista = self.ruas_lista() if salvar else (self._ruas if getattr(self, "_ruas", None) is not None else [])
+        chave = agenda.chave_bairro(rua) + "|" + agenda.chave_bairro(bairro)
+        for r in lista:
+            if agenda.chave_bairro(r["rua"]) + "|" + agenda.chave_bairro(r.get("bairro", "")) == chave:
+                r["n"] = int(r.get("n", 1)) + 1
+                if cep and not r.get("cep"):
+                    r["cep"] = cep
+                break
+        else:
+            lista.append({"rua": rua, "bairro": str(bairro or "").strip(), "cep": cep or "", "n": 1})
+        if len(lista) > 1500:
+            lista.sort(key=lambda r: -int(r.get("n", 1)))
+            del lista[1500:]
+        if salvar:
+            save_json(RUAS_FILE, lista)
 
     def todos_bairros(self):
         """[(nome, info|None)] da tabela de rotas + bairros guardados (sem região)."""
@@ -2479,7 +2517,12 @@ class App:
         return sorted(out, key=lambda x: agenda.chave_bairro(x[0]))
 
     def aprender_entrega(self, it):
-        """Guarda o vendedor e o bairro novos (que ainda não estavam nas listas) para sugerir da próxima vez."""
+        """Guarda o vendedor, o bairro e a rua novos (que ainda não estavam nas listas) para sugerir da próxima vez."""
+        try:
+            if it.get("numero") and it.get("endereco"):
+                self.aprender_rua(it["endereco"], it.get("bairro", ""), it.get("cep", ""))
+        except Exception:
+            log("aprender_rua: " + traceback.format_exc())
         try:
             novo = {}
             v = str(it.get("vendedor") or "").strip()
@@ -2522,7 +2565,7 @@ class App:
                                              and agenda.chave_bairro(e.get("bairro", "")) == agenda.chave_bairro(pega("bairro"))), pega("bairro"))
         tipo = i["tipo"]
         det = ["Cliente: %s - Tel: %s" % (pega("cliente"), tel_fmt),
-               "Endereço: %s" % pega("endereco"),
+               "Endereço: %s" % pega("endereco")] + (["Número: %s" % pega("numero")] if pega("numero") else []) + (["Complemento: %s" % pega("complemento")] if pega("complemento") else []) + [
                "Bairro: %s%s" % (nome_b, (" (Região %d, %s, ~%s)" % (b["zona"], b["dist"], b["tempo"])) if b else " (fora da tabela de rotas)")]
         if cep:
             det.append("CEP: %s-%s" % (cep[:5], cep[5:]))
@@ -2534,7 +2577,7 @@ class App:
         primeira = sorted(str(j).split("-")[0] for j in (self.cfg.get("janelas_entrega") or ["09:00-11:00"]))[0]
         it = agenda.criar(data, agenda.janela_inicio(janela, primeira), tipo, "%s - %s (%s)" % (tipo, pega("cliente"), nome_b), "\n".join(det)[:800],
                           0 if janela == agenda.QUALQUER else int(self.cfg.get("entrega_antes", 15) or 0), id_=iid,
-                          extra={"cliente": pega("cliente"), "bairro": nome_b, "endereco": pega("endereco"), "referencia": pega("referencia"),
+                          extra={"cliente": pega("cliente"), "bairro": nome_b, "endereco": pega("endereco"), "numero": pega("numero")[:60], "complemento": pega("complemento")[:80], "referencia": pega("referencia"),
                                  "obs": pega("detalhe"), "cep": cep, "telefone": tel_fmt, "vendedor": pega("vendedor"),
                                  "janela": janela, "zona": b["zona"] if b else "", "tempo": b["tempo"] if b else ""})
         self.aprender_entrega(it)
@@ -2704,7 +2747,7 @@ class App:
             destino = os.path.join(BASE, "backups", hoje)
             if not os.path.isdir(destino):
                 os.makedirs(destino, exist_ok=True)
-            for arq in (CONFIG_FILE, STATE_FILE, AGENDA_FILE, PLACAR_FILE):
+            for arq in (CONFIG_FILE, STATE_FILE, AGENDA_FILE, PLACAR_FILE, RUAS_FILE):
                 if os.path.exists(arq):
                     shutil.copyfile(arq, os.path.join(destino, os.path.basename(arq)))
             raiz = os.path.join(BASE, "backups")
@@ -2814,7 +2857,7 @@ class App:
         ENT = list(agenda.TIPOS_ENTREGA)
         V = {"tipo": tk.StringVar(value=ENT[0]), "data": tk.StringVar(), "hora": tk.StringVar(value="14:00"),
              "antes": tk.StringVar(value="15"), "titulo": tk.StringVar()}
-        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "ref", "cep", "jan", "esp", "quem", "pago", "forma")}
+        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "num", "comp", "ref", "cep", "jan", "esp", "quem", "pago", "forma")}
         V["data"].set(agenda.data_br(today()))
         OUTRO = "Outro horário (digitar)"
         janelas = list(self.cfg.get("janelas_entrega") or []) + [agenda.QUALQUER, OUTRO]
@@ -2877,36 +2920,132 @@ class App:
 
         # ---- formulário de ENTREGA / CONDICIONAL / TROCA (igual ao do site dos vendedores)
         fe = tk.Frame(f, bg=BG)
-        lab(fe, "Vendedor(a) *", 0, 0)
+        lab(fe, "Vendedor(a) *", 2, 0)
         cb_vend = ttk.Combobox(fe, textvariable=E["vendedor"], values=self.lista_vendedores(), width=24)
-        cb_vend.grid(row=1, column=0, sticky="w", padx=(0, 8))
-        lab(fe, "Dia * (dd/mm/aaaa)", 0, 1)
-        ttk.Entry(fe, textvariable=V["data"], width=14).grid(row=1, column=1, sticky="w", padx=(0, 8))
-        lab(fe, "Horário *", 0, 2)
+        cb_vend.grid(row=3, column=0, sticky="w", padx=(0, 8))
+        lab(fe, "Dia * (dd/mm/aaaa)", 2, 1)
+        ttk.Entry(fe, textvariable=V["data"], width=14).grid(row=3, column=1, sticky="w", padx=(0, 8))
+        lab(fe, "Horário *", 2, 2)
         cb_jan = ttk.Combobox(fe, textvariable=E["jan"], values=janelas, width=22, state="readonly")
-        cb_jan.grid(row=1, column=2, sticky="w")
-        lab(fe, "Horário específico (HH:MM)", 0, 3)
+        cb_jan.grid(row=3, column=2, sticky="w")
+        lab(fe, "Horário específico (HH:MM)", 2, 3)
         ent_esp = ttk.Entry(fe, textvariable=E["esp"], width=8, state="disabled")
-        ent_esp.grid(row=1, column=3, sticky="w", padx=(8, 0))
-        lab(fe, "Nome do cliente *", 2, 0)
-        ttk.Entry(fe, textvariable=E["cliente"], width=34).grid(row=3, column=0, columnspan=2, sticky="w")
-        lab(fe, "Telefone * (DDD + número)", 2, 2)
-        ttk.Entry(fe, textvariable=E["tel"], width=20).grid(row=3, column=2, sticky="w")
-        lab(fe, "Bairro * (digite o começo: cen, sant...)", 4, 0, 2)
+        ent_esp.grid(row=3, column=3, sticky="w", padx=(8, 0))
+        lab(fe, "Nome do cliente *", 4, 0)
+        ttk.Entry(fe, textvariable=E["cliente"], width=34).grid(row=5, column=0, columnspan=2, sticky="w")
+        lab(fe, "Telefone * (DDD + número; pode colar com +55)", 4, 2, 2)
+        ttk.Entry(fe, textvariable=E["tel"], width=22).grid(row=5, column=2, sticky="w")
+        lab(fe, "Bairro * (digite o começo: cen, sant...)", 6, 0, 2)
         ent_b = ttk.Entry(fe, textvariable=E["bairro"], width=34)
-        ent_b.grid(row=5, column=0, columnspan=2, sticky="w")
+        ent_b.grid(row=7, column=0, columnspan=2, sticky="w")
         binfo = tk.Label(fe, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left")
-        binfo.grid(row=5, column=2, columnspan=2, sticky="w")
+        binfo.grid(row=7, column=2, columnspan=2, sticky="w")
         sug = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none")
-        lab(fe, "Endereço * (rua, número, complemento)", 7, 0, 3)
-        ttk.Entry(fe, textvariable=E["end"], width=70).grid(row=8, column=0, columnspan=4, sticky="we")
-        lab(fe, "Ponto de referência", 9, 0, 2)
-        ttk.Entry(fe, textvariable=E["ref"], width=48).grid(row=10, column=0, columnspan=2, sticky="w")
-        lab(fe, "CEP (opcional)", 9, 2)
-        ttk.Entry(fe, textvariable=E["cep"], width=12).grid(row=10, column=2, sticky="w")
-        lab(fe, "Observações", 11, 0, 3)
+        lab(fe, "Endereço * (só a rua)", 9, 0, 2)
+        ent_rua = ttk.Entry(fe, textvariable=E["end"], width=44)
+        ent_rua.grid(row=10, column=0, columnspan=2, sticky="we", padx=(0, 8))
+        lab(fe, "Número * (ou s/n; pode incluir o condomínio)", 9, 2, 2)
+        ttk.Entry(fe, textvariable=E["num"], width=34).grid(row=10, column=2, columnspan=2, sticky="w")
+        sug_r = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none")
+        lab(fe, "Complemento (bloco, apartamento, casa...)", 12, 0, 2)
+        ttk.Entry(fe, textvariable=E["comp"], width=44).grid(row=13, column=0, columnspan=2, sticky="we", padx=(0, 8))
+        lab(fe, "CEP (opcional)", 12, 2)
+        ttk.Entry(fe, textvariable=E["cep"], width=12).grid(row=13, column=2, sticky="w")
+        lab(fe, "Ponto de referência", 14, 0, 3)
+        ttk.Entry(fe, textvariable=E["ref"], width=70).grid(row=15, column=0, columnspan=4, sticky="we")
+        lab(fe, "Observações", 16, 0, 3)
         obs = tk.Text(fe, height=2, width=70, font=(FONT, 10), wrap="word")
-        obs.grid(row=12, column=0, columnspan=4, sticky="we")
+        obs.grid(row=17, column=0, columnspan=4, sticky="we")
+
+        # ---- preencher sozinho a partir da mensagem copiada do WhatsApp
+        pbar = tk.Frame(fe, bg=BG)
+        pbar.grid(row=0, column=0, columnspan=4, sticky="we", pady=(0, 2))
+        pinfo = tk.Label(pbar, text="Copiou a mensagem do cliente no WhatsApp? Clique ao lado e o endereço é separado sozinho.", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=560)
+
+        def aplicar_texto(txt):
+            conhecidos = [n for n, _b in self.todos_bairros()]
+            d = agenda.parse_endereco(txt, conhecidos)
+            if not d:
+                pinfo.configure(text="Não achei endereço nesse texto. Preencha à mão.", fg=RED)
+                return
+            if d.get("rua") and not d.get("bairro") or d.get("rua") and not d.get("cep"):
+                for r in self.ruas_lista():                                 # rua já conhecida: completa bairro e CEP
+                    if agenda.chave_bairro(r["rua"]) == agenda.chave_bairro(d["rua"]):
+                        if not d.get("bairro") and r.get("bairro"):
+                            d["bairro"] = r["bairro"]
+                        if not d.get("cep") and r.get("cep"):
+                            d["cep"] = r["cep"]
+                        break
+            for k, chave in (("cliente", "cliente"), ("telefone", "tel"), ("rua", "end"), ("numero", "num"), ("complemento", "comp"),
+                             ("bairro", "bairro"), ("cep", "cep"), ("referencia", "ref")):
+                if d.get(k):
+                    E[chave].set(d[k])
+            if d.get("obs"):
+                obs.delete("1.0", "end")
+                obs.insert("1.0", d["obs"])
+            sugerir()
+            sug.grid_remove()
+            sug_r.grid_remove()
+            falta = [n for k, n in (("rua", "rua"), ("numero", "número"), ("bairro", "bairro")) if not d.get(k)]
+            pinfo.configure(text="Preenchido. Confira antes de salvar." + (" Falta: %s." % ", ".join(falta) if falta else ""), fg=(RED if falta else GREEN))
+
+        def colar_whatsapp():
+            try:
+                txt = w.clipboard_get()
+            except Exception:
+                txt = ""
+            if not txt.strip():
+                pinfo.configure(text="Não há nada copiado. Copie a mensagem do cliente no WhatsApp e tente de novo.", fg=RED)
+                return
+            aplicar_texto(txt)
+        Btn(pbar, text="Colar mensagem do WhatsApp", command=colar_whatsapp, bg=ROXO, fg="#FFFFFF", relief="flat", font=(FONT, 9, "bold"), padx=10, pady=3, cursor="hand2").pack(side="left")
+        pinfo.pack(side="left", padx=(10, 0))
+
+        def depois_colar(_e=None):
+            # colou a mensagem inteira direto no campo da rua: separa tudo
+            def ver():
+                txt = E["end"].get()
+                if len(txt) > 28 and re.search(r"\d", txt):
+                    aplicar_texto(txt)
+            w.after(60, ver)
+        ent_rua.bind("<<Paste>>", depois_colar)
+
+        def sugerir_rua(_e=None):
+            t = agenda.chave_bairro(E["end"].get())
+            b = agenda.chave_bairro(E["bairro"].get())
+            ach = []
+            if len(t) >= 2:
+                for r in self.ruas_lista():
+                    k = agenda.chave_bairro(r["rua"])
+                    if k == t:
+                        ach = []
+                        break
+                    if k.startswith(t) or (" " + t) in (" " + k):
+                        ach.append((0 if b and agenda.chave_bairro(r.get("bairro", "")) == b else 1, -int(r.get("n", 1)), r))
+            ach = [x[2] for x in sorted(ach, key=lambda x: (x[0], x[1]))[:6]]
+            sug_r.delete(0, "end")
+            sug_r._itens = ach
+            if ach:
+                for r in ach:
+                    sug_r.insert("end", r["rua"] + ("  ·  " + r["bairro"] if r.get("bairro") else ""))
+                sug_r.configure(height=len(ach))
+                sug_r.grid(row=11, column=0, columnspan=2, sticky="we")
+            else:
+                sug_r.grid_remove()
+
+        def escolher_rua(_e=None):
+            sel = sug_r.curselection()
+            if sel:
+                r = sug_r._itens[sel[0]]
+                E["end"].set(r["rua"])
+                if r.get("bairro") and not E["bairro"].get().strip():
+                    E["bairro"].set(r["bairro"])
+                    sugerir()
+                if r.get("cep") and not E["cep"].get().strip():
+                    E["cep"].set(r["cep"])
+                sug_r.grid_remove()
+        ent_rua.bind("<KeyRelease>", sugerir_rua)
+        sug_r.bind("<<ListboxSelect>>", escolher_rua)
 
         # ---- formulário de VEM BUSCAR (retirada na loja)
         fb = tk.Frame(f, bg=BG)
@@ -2983,7 +3122,7 @@ class App:
                 for n in ach:
                     sug.insert("end", n)
                 sug.configure(height=len(ach))
-                sug.grid(row=6, column=0, columnspan=2, sticky="we")
+                sug.grid(row=8, column=0, columnspan=2, sticky="we")
             else:
                 sug.grid_remove()
 
@@ -3218,8 +3357,10 @@ class App:
                         if not E["esp"].get().strip():
                             raise ValueError("Digite o horário específico (ex.: 14:30).")
                         jan = E["esp"].get().strip()
+                    if E["end"].get().strip() and not E["num"].get().strip():
+                        raise ValueError("Preencha o número da casa (ou s/n se não tiver).")
                     pedido = {"tipo": V["tipo"].get(), "vendedor": E["vendedor"].get(), "cliente": E["cliente"].get(), "telefone": E["tel"].get(),
-                              "bairro": E["bairro"].get(), "endereco": E["end"].get(), "referencia": E["ref"].get(), "cep": E["cep"].get(),
+                              "bairro": E["bairro"].get(), "endereco": E["end"].get(), "numero": E["num"].get(), "complemento": E["comp"].get(), "referencia": E["ref"].get(), "cep": E["cep"].get(),
                               "data": V["data"].get(), "janela": jan, "detalhe": obs.get("1.0", "end").strip()}
                     try:
                         novo = self.item_entrega(pedido, edit["id"])
@@ -3289,6 +3430,8 @@ class App:
                 E["tel"].set(it.get("telefone", ""))
                 E["bairro"].set(it.get("bairro", ""))
                 E["end"].set(it.get("endereco", ""))
+                E["num"].set(it.get("numero", ""))
+                E["comp"].set(it.get("complemento", ""))
                 E["ref"].set(it.get("referencia", ""))
                 E["cep"].set(it.get("cep", ""))
                 obs.insert("1.0", it.get("obs", ""))

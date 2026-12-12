@@ -94,9 +94,13 @@ function montarForm(){
       '<div class="row"><div><label>Já está pago? <i>*</i></label><select id="f_pago"><option value="">Escolha</option><option>Sim</option><option>Não</option></select></div>'+
       '<div><label>Como foi o pagamento? <i id="i_forma"></i></label><select id="f_forma"><option value="">Escolha</option>'+FORMAS.map(function(t){return '<option>'+t+'</option>'}).join("")+'</select></div></div></div>'+
     '<div id="w_end">'+
+    '<div class="info i-n" style="margin:8px 0 0"><b>Copiou a mensagem do cliente?</b> Cole aqui que eu separo o endereço sozinho.<textarea id="f_cola" rows="2" style="width:100%;margin-top:6px" placeholder="Cole aqui a mensagem do WhatsApp"></textarea><div id="i_cola" style="margin-top:4px;font-size:13px"></div></div>'+
+    '<datalist id="dl_ruas">'+(e.ruas||[]).map(function(r){return '<option value="'+esc(r[0])+'">'+esc(r[1]||"")+'</option>'}).join("")+'</datalist>'+
     '<label>Bairro <i>*</i></label><input id="f_bairro" autocomplete="off" placeholder="Digite o começo do nome (ex.: cen, sant)">'+
     '<div id="sug"></div><div id="i_bairro"></div>'+
-    '<label>Endereço (rua, número, complemento) <i>*</i></label><input id="f_end" autocomplete="off" placeholder="Ex.: Rua das Flores, 120, apto 2">'+
+    '<label>Endereço <small>(só a rua)</small> <i>*</i></label><input id="f_end" list="dl_ruas" autocomplete="off" placeholder="Ex.: Rua do Ferro">'+
+    '<label>Número <small>(ou s/n; pode incluir o condomínio)</small> <i>*</i></label><input id="f_num" autocomplete="off" placeholder="Ex.: 307 (Condomínio Luzia)">'+
+    '<label>Complemento</label><input id="f_comp" autocomplete="off" placeholder="Ex.: Bloco 10, Ap 101">'+
     '<label>Ponto de referência</label><input id="f_ref" autocomplete="off" placeholder="Ex.: ao lado da padaria, portão azul">'+
     '<div class="row"><div><label>CEP (opcional)</label><input id="f_cep" inputmode="numeric" placeholder="00000-000" autocomplete="off"></div></div></div>'+
     '<div id="w_dia"><div class="row"><div><label>Dia <i>*</i></label><input id="f_data" type="date" min="'+iso(new Date())+'" value="'+proximoDiaValido()+'"></div>'+
@@ -122,6 +126,22 @@ function montarForm(){
     var d=limpaTel(this.value),o=d;
     if(d.length>2)o="("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+(d.length>(d.length>10?7:6)?"-"+d.slice(d.length>10?7:6):"");
     this.value=o});
+  function aplicaCola(txt){
+    var bs=Object.keys(S.bairros||{}).map(function(k){return S.bairros[k].bairro}).concat(((ent().bairros_extra)||[]).map(function(b){return b.bairro})),d=lerEndereco(txt,bs),i=document.getElementById("i_cola");
+    if(!Object.keys(d).length){i.innerHTML='<span style="color:#b00020">Não achei endereço nesse texto. Preencha à mão.</span>';return}
+    if(d.rua&&(!d.bairro||!d.cep)){(ent().ruas||[]).some(function(r){if(norm(r[0])===norm(d.rua)){if(!d.bairro&&r[1])d.bairro=r[1];if(!d.cep&&r[2])d.cep=r[2];return true}})}
+    var map={cliente:"f_cliente",telefone:"f_tel",rua:"f_end",numero:"f_num",complemento:"f_comp",bairro:"f_bairro",cep:"f_cep",referencia:"f_ref"};
+    Object.keys(map).forEach(function(k){if(d[k]){var el=document.getElementById(map[k]);el.value=d[k];if(k==="telefone"||k==="cep"||k==="bairro")el.dispatchEvent(new Event("input"))}});
+    var falta=[["rua","rua"],["numero","número"],["bairro","bairro"]].filter(function(p){return !d[p[0]]}).map(function(p){return p[1]});
+    var sg=document.getElementById("sug");if(sg)sg.innerHTML="";
+    i.innerHTML='<span style="color:'+(falta.length?"#b00020":"#0a7a3d")+'">Preenchido. Confira antes de salvar.'+(falta.length?" Falta: "+falta.join(", ")+".":"")+'</span>'}
+  var cola=document.getElementById("f_cola"),tc=null;
+  cola.addEventListener("input",function(){clearTimeout(tc);tc=setTimeout(function(){if(cola.value.trim().length>8)aplicaCola(cola.value)},350)});
+  document.getElementById("f_end").addEventListener("input",function(){var v=this.value;
+    if(v.length>28&&/\d/.test(v)){cola.value=v;aplicaCola(v);return}
+    var r=(ent().ruas||[]).filter(function(x){return x[0]===v})[0];
+    if(r){if(r[1]&&!val("f_bairro").trim()){document.getElementById("f_bairro").value=r[1];document.getElementById("f_bairro").dispatchEvent(new Event("input"))}
+      if(r[2]&&!val("f_cep").trim())document.getElementById("f_cep").value=r[2]}});
   document.getElementById("f_cep").addEventListener("input",function(){var d=this.value.replace(/\D/g,"").slice(0,8);this.value=d.length>5?d.slice(0,5)+"-"+d.slice(5):d});
   document.getElementById("f_bairro").addEventListener("input",function(){sugerir();infoBairro()});
   document.getElementById("f_bairro").addEventListener("focus",sugerir);
@@ -201,7 +221,7 @@ function msg(t,erro){var m=document.getElementById("f_msg");if(m)m.innerHTML=t?'
 function enviar(){
   var s=S.snap;if(!s){msg("Sem conexão com o caixa. Tente de novo.",true);return}
   var f={vendedor:val("f_vend").trim(),tipo:val("f_tipo"),cliente:val("f_cliente").trim(),telefone:val("f_tel"),bairro:val("f_bairro").trim(),
-         endereco:val("f_end").trim(),referencia:val("f_ref").trim(),cep:val("f_cep"),data:val("f_data"),janela:val("f_jan"),detalhe:val("f_det").trim()};
+         endereco:val("f_end").trim(),numero:val("f_num").trim(),complemento:val("f_comp").trim(),referencia:val("f_ref").trim(),cep:val("f_cep"),data:val("f_data"),janela:val("f_jan"),detalhe:val("f_det").trim()};
   var tel=limpaTel(f.telefone),busca=f.tipo==="Vem buscar";
   if(!f.vendedor)return msg("Escreva o nome do vendedor.",true);
   if(!f.cliente)return msg("Escreva o nome do cliente.",true);
@@ -215,7 +235,8 @@ function enviar(){
   }else{
   if(tel.length<10||tel.length>11)return msg("Telefone inválido. Use DDD + número.",true);
   if(!f.bairro)return msg("Escolha o bairro.",true);
-  if(!f.endereco)return msg("Escreva o endereço (rua e número).",true);
+  if(!f.endereco)return msg("Escreva o endereço (a rua).",true);
+  if(!f.numero)return msg("Escreva o número da casa (ou s/n se não tiver).",true);
   var bt=S.bairros[norm(f.bairro)];if(bt)f.bairro=bt.bairro;
   if(f.cep&&f.cep.replace(/\D/g,"").length!==8)return msg("CEP incompleto. Deixe vazio ou use 8 números.",true);}
   if(f.janela==="__outro"&&!busca){
@@ -234,7 +255,7 @@ function enviar(){
     if(edit){sairEdicao();S.env["x|"+edit]=1;msg("Alteração enviada! Aparece na lista em alguns segundos.",false);
       S.lista.push({id:"novo"+ts,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,endereco:f.endereco,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1});
       desenhaLista();return}
-    ["f_cliente","f_tel","f_bairro","f_end","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
+    ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
     document.getElementById("i_bairro").innerHTML="";document.getElementById("sug").innerHTML="";
     msg("Agendado! Aparece na lista em alguns segundos.",false);
     S.lista.push({id:"novo"+ts,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,zona:(S.bairros[norm(f.bairro)]||{}).zona,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1});
@@ -243,7 +264,7 @@ function enviar(){
 }
 function sairEdicao(){
   S.edit=null;var b=document.getElementById("b_enviar"),c=document.getElementById("b_cancel_ed");
-  ["f_cliente","f_tel","f_bairro","f_end","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
+  ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
   document.getElementById("f_tipo").dispatchEvent(new Event("change"));
   if(c)c.style.display="none";b.textContent=val("f_tipo")==="Vem buscar"?"Agendar retirada":"Agendar"}
 window.editar=function(id){
@@ -251,7 +272,7 @@ window.editar=function(id){
   S.edit=id;var set=function(i,v){document.getElementById(i).value=v==null?"":v};
   set("f_tipo",x.tipo);document.getElementById("f_tipo").dispatchEvent(new Event("change"));
   set("f_vend",x.vendedor);set("f_cliente",x.cliente);set("f_tel",x.telefone);document.getElementById("f_tel").dispatchEvent(new Event("input"));
-  set("f_bairro",x.bairro);set("f_end",x.endereco);set("f_ref",x.referencia);set("f_cep",x.cep);set("f_det",x.detalhe);
+  set("f_bairro",x.bairro);set("f_end",x.endereco);set("f_num",x.numero);set("f_comp",x.complemento);set("f_ref",x.referencia);set("f_cep",x.cep);set("f_det",x.detalhe);
   set("f_quem",x.quem_busca);set("f_pago",x.pago);document.getElementById("f_pago").dispatchEvent(new Event("change"));set("f_forma",x.pagamento);
   if(x.tipo!=="Vem buscar"){
     set("f_data",x.data);document.getElementById("f_data").dispatchEvent(new Event("change"));
@@ -264,6 +285,61 @@ window.editar=function(id){
 window.feito=function(id){
   var ts=Date.now();S.env["x|"+id]=1;desenhaLista();
   put("pedidos/"+iso(new Date())+"/ag"+ts+"x"+Math.random().toString(36).slice(2,6),{k:"ag",op:"feito",id:id,ts:ts}).catch(function(){delete S.env["x|"+id];desenhaLista()})};
+/* Lê uma mensagem de WhatsApp e separa cliente, telefone, rua, número, complemento, bairro, CEP e referência.
+   Mesma lógica de agenda.parse_endereco (no programa do computador): mantenha as duas iguais. */
+function tituloCase(t){var m={de:1,da:1,do:1,das:1,dos:1,e:1};return String(t||"").trim().split(/\s+/).filter(Boolean).map(function(w,i){var l=w.toLowerCase();return(i>0&&m[l])?l:l.charAt(0).toUpperCase()+l.slice(1)}).join(" ")}
+function lerEndereco(texto,bairrosConhecidos){
+  var r={},t=String(texto||"").replace(/\r/g,"\n"),m;
+  var rot={nome:"cliente",cliente:"cliente",telefone:"telefone",tel:"telefone",celular:"telefone",whatsapp:"telefone",whats:"telefone","endereco":"rua","endereço":"rua",rua:"rua",bairro:"bairro",cep:"cep",complemento:"complemento",comp:"complemento","numero":"numero","número":"numero",n:"numero","referencia":"referencia","referência":"referencia","ponto de referencia":"referencia","ponto de referência":"referencia",ref:"referencia",obs:"obs"};
+  var sobra=[];
+  t.split("\n").forEach(function(linha){
+    var mm=linha.match(/^\s*([A-Za-zÀ-ú ]{1,22}?)\s*[:\-–]\s*(.+?)\s*$/);
+    if(mm&&rot[mm[1].trim().toLowerCase()]){var k=rot[mm[1].trim().toLowerCase()],v=mm[2].trim();
+      if(k==="rua"&&mm[1].trim().toLowerCase()==="rua")v="Rua "+v;r[k]=v}
+    else if(linha.trim())sobra.push(linha.trim())});
+  t=sobra.join(" | ");
+  if(r.rua){t=r.rua+(t?" | "+t:"");delete r.rua}
+  m=t.match(/(^|[^\d])((?:\+?\s*55[\s.-]*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4})(?!\d)/);
+  if(m){var tl=limpaTel(m[2]),ini=m.index+m[1].length;if(tl.length>=10&&tl.length<=11){if(!r.telefone)r.telefone=tl;t=t.slice(0,ini)+" "+t.slice(ini+m[2].length)}}
+  m=t.match(/\b\d{5}-\d{3}\b/)||t.match(/\bcep\s*:?\s*(\d{8})\b/i);
+  if(m){if(!r.cep)r.cep=m[0].replace(/\D/g,"");t=t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)}
+  if(r.telefone)r.telefone=limpaTel(r.telefone);
+  if(r.cep)r.cep=r.cep.replace(/\D/g,"").slice(0,8);
+  var partes=t.split("|").map(function(x){return x.trim()}).filter(function(x){return x.replace(/[ ,;-]/g,"")});
+  if(partes.length>1&&!r.cliente&&!/\d/.test(partes[0])&&!/^(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)(?![A-Za-zÀ-ú])/i.test(partes[0]))r.cliente=partes.shift();
+  t=partes.join(" | ");
+  m=t.match(/[\s,;|-]*\b(pr[óo]ximo|perto|ao lado|em frente|atr[aá]s d|esquina|do lado|refer[êe]ncia|ref(?=\s*[:.]))(?![A-Za-zÀ-ú]).*$/i);
+  if(m){var ref=m[0].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/^(refer[êe]ncia|ref)\s*[:.]?\s*/i,"");if(!r.referencia)r.referencia=ref;t=t.slice(0,m.index)}
+  var cond="";
+  m=t.match(/\b(condom[ií]nio|residencial|edif[ií]cio|cond\.)\s+([A-Za-zÀ-ú' ]+?)(?=\s*(?:[,;|(]|\d|\bbairro\b|\bbloco\b|\bapto?\b|\bap\b|$))/i);
+  if(m){var pal=m[1].toLowerCase();pal=pal.indexOf("resid")===0?"Residencial":(pal.indexOf("edif")===0?"Edifício":"Condomínio");
+    cond=pal+" "+tituloCase(m[2]);t=t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)}
+  var comp=[];
+  t=t.replace(/\b(bloco|bl|torre|apartamento|apto|apt|ap|casa|sala|loja|lote|quadra|qd|lt)\.?\s*(n[º°o.]?\s*)?(\d+[A-Za-z]?|[A-Za-z])(?![A-Za-zÀ-ú0-9])/gi,function(x,a,b,c){comp.push(tituloCase(a.replace(".",""))+" "+c.toUpperCase());return " "});
+  if(comp.length){r.complemento=(r.complemento?[r.complemento]:[]).concat(comp.map(function(c){return c.replace(/^Apto /,"Ap ").replace(/^Apt /,"Ap ").replace(/^Apartamento /,"Ap ").replace(/^Bl /,"Bloco ")})).join(", ")}
+  t=t.replace(/\s+/g," ").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
+  m=t.match(/[\s,;|-]*\bbairro\s*[:\-]?\s*([^,;|]+)/i);
+  if(m){if(!r.bairro)r.bairro=m[1].trim();t=(t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"")}
+  var nums=[],re=/(?:\b(?:n[º°o.]?|n[úu]mero|num\.?)\s*)?\b(\d+[A-Za-z]?|s\/n|sem n[úu]mero)\b/gi,mm2;
+  while((mm2=re.exec(t)))nums.push({i:mm2.index,e:mm2.index+mm2[0].length,txt:mm2[0],n:mm2[1]});
+  var esc=null;
+  for(var a=0;a<nums.length;a++){if(/^(n[º°o.]?|n[úu]mero|num\.?)\s*(\d|s\/n|sem)/i.test(nums[a].txt)){esc=nums[a];break}}
+  if(!esc){for(var b=nums.length-1;b>=0;b--){var x=nums[b],dep=t.slice(x.e,x.e+4).toLowerCase(),ant=t.slice(0,x.i).trim();
+    if(dep.indexOf(" de ")===0&&nums.length>1)continue;if(ant){esc=x;break}}}
+  if(esc){
+    var rua=t.slice(0,esc.i).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/[\s,]+(n[º°o.]?|n[úu]mero|num\.?)$/i,"").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
+    var resto=t.slice(esc.e).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/^(no|na|em|bairro)\s+/i,"").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
+    r.numero=esc.n.replace(/sem n[úu]mero/i,"s/n");if(rua)r.rua=rua;if(resto&&!r.bairro)r.bairro=resto}
+  else if(t&&!r.rua)r.rua=t;
+  if(cond)r.numero=((r.numero||"")+" ("+cond+")").trim();
+  if(r.rua){var mr=r.rua.match(/^(\D+?)\s+((?:rua|avenida|av\.?|travessa|alameda|estrada|rodovia|pra[çc]a|beco)\s[\s\S]*)$/i);if(mr&&!r.cliente){r.cliente=mr[1].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");r.rua=mr[2]}}
+  if(r.rua)r.rua=tituloCase(r.rua.replace(/^(r\.?|av\.?)\s+/i,function(x,p){return p.toLowerCase().charAt(0)==="r"?"Rua ":"Avenida "}));
+  if(r.bairro){var bb=r.bairro.trim(),ach=null;(bairrosConhecidos||[]).forEach(function(n){if(!ach&&norm(n)===norm(bb))ach=n});r.bairro=ach||tituloCase(bb)}
+  if(r.cliente)r.cliente=tituloCase(r.cliente);
+  Object.keys(r).forEach(function(k){if(!r[k])delete r[k]});
+  return r}
+
+function endCompleto(x){var t=String(x.endereco||"").trim();if(x.numero)t+=", "+String(x.numero).trim();if(x.complemento)t+=" - "+String(x.complemento).trim();return t}
 function limpaTel(v){var d=String(v||"").replace(/\D/g,"");if(d.length>11)d=d.replace(/^0+/,"");if(d.length>11&&d.indexOf("55")===0)d=d.slice(2);return d.slice(0,11)}
 function lojaCerta(l){l=String(l||"").trim();return(!l||/^spa[çc]o?\s*p[eé]s$/i.test(l))?"Spaço Pés":l}
 function zapLink(x){
@@ -293,7 +369,7 @@ function desenhaLista(){
     if(x.data!==dia){dia=x.data;jan="";h+='<div class="dia">'+brData(x.data)+" · "+DIAS[diaSemana(x.data)]+"</div>"}
     if(x.janela!==jan){jan=x.janela;h+='<div class="jan">'+esc((x.janela||"").replace("-"," às "))+((x.janela||"").indexOf("-")<0&&x.janela!=="Qualquer horário"?" (horário específico)":"")+"</div>"}
     h+='<div class="card" style="margin:4px 0"><div class="sub">'+esc(x.tipo)+(x.feito?" · feito":"")+'</div><b>'+esc(x.cliente||x.titulo||"")+'</b>'+
-       '<div>'+esc(x.bairro||"")+(x.zona?' <span class="tag">Região '+esc(x.zona)+'</span>':"")+(x.endereco?'<div class="sub">'+esc(x.endereco)+'</div>':"")+(x.tipo==="Vem buscar"?'<div class="sub">Quem busca: '+esc(x.quem_busca||"a própria cliente")+' · <b>'+(String(x.pago||"").toLowerCase().charAt(0)==="s"?"PAGO"+(x.pagamento?" ("+esc(x.pagamento)+")":""):"A PAGAR na retirada"+(x.pagamento?" ("+esc(x.pagamento)+")":""))+'</b></div>':"")+'</div>'+
+       '<div>'+esc(x.bairro||"")+(x.zona?' <span class="tag">Região '+esc(x.zona)+'</span>':"")+(x.endereco?'<div class="sub">'+esc(endCompleto(x))+'</div>':"")+(x.tipo==="Vem buscar"?'<div class="sub">Quem busca: '+esc(x.quem_busca||"a própria cliente")+' · <b>'+(String(x.pago||"").toLowerCase().charAt(0)==="s"?"PAGO"+(x.pagamento?" ("+esc(x.pagamento)+")":""):"A PAGAR na retirada"+(x.pagamento?" ("+esc(x.pagamento)+")":""))+'</b></div>':"")+'</div>'+
        '<div class="sub">'+esc(x.telefone||"")+(x.vendedor?" · "+esc(x.vendedor):"")+'</div>'+
        (x._novo?"":'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'+
          (x.feito?"":'<button onclick="editar(\''+esc(x.id)+'\')">Editar</button><button onclick="feito(\''+esc(x.id)+'\')">'+(x.tipo==="Vem buscar"?"Retirado":"Entregue")+'</button>')+

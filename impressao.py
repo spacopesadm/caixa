@@ -59,6 +59,12 @@ def montar_endereco(it, colunas=48):
     t.linha()
     t.texto("ENDEREÇO", negrito=True)
     t.texto(it.get("endereco") or "(não informado)", grande=True)
+    if it.get("numero"):
+        t.texto("NÚMERO", negrito=True)
+        t.texto(str(it["numero"]), grande=True)
+    if it.get("complemento"):
+        t.texto("COMPLEMENTO", negrito=True)
+        t.texto(str(it["complemento"]), grande=True)
     bairro = it.get("bairro", "")
     if it.get("zona"):
         bairro += "  (Região %s)" % it["zona"]
