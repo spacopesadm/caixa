@@ -217,12 +217,24 @@ def titulo(txt):
     return " ".join(out)
 
 
-def parse_endereco(texto, bairros_conhecidos=()):
+def _sem(x):
+    """minúsculas e sem acento, mantendo o mesmo tamanho do texto"""
+    import unicodedata
+    return "".join(unicodedata.normalize("NFD", ch)[0].lower() for ch in unicodedata.normalize("NFC", str(x or "")))
+
+
+def _chave_rua(x):
+    import re as _re
+    return _re.sub(r"^(rua|r|avenida|av|travessa|tv|alameda|estrada|rodovia|praca|beco)\.?\s+", "", chave_bairro(x))
+
+
+def parse_endereco(texto, bairros_conhecidos=(), ruas=()):
     """Lê uma mensagem de WhatsApp com endereço e separa: cliente, telefone, rua, numero, complemento, bairro, cep, referencia.
     Só devolve o que achou. (Existe a mesma lógica em lider/entregas.html: mantenha as duas iguais.)"""
     import re as _re
     r = {}
-    t = str(texto or "").replace("\r", "\n")
+    import unicodedata as _ud
+    t = _ud.normalize("NFC", str(texto or "")).replace("\r", "\n")
     # 1) linhas com rótulo ("Bairro: Centro")
     rot = {"nome": "cliente", "cliente": "cliente", "telefone": "telefone", "tel": "telefone", "celular": "telefone", "whatsapp": "telefone", "whats": "telefone",
            "endereco": "rua", "endereço": "rua", "rua": "rua", "bairro": "bairro", "cep": "cep", "complemento": "complemento", "comp": "complemento",
@@ -255,10 +267,27 @@ def parse_endereco(texto, bairros_conhecidos=()):
         r["telefone"] = limpa_tel(r["telefone"])
     if "cep" in r:
         r["cep"] = _re.sub(r"\D", "", r["cep"])[:8]
+    # 2a) bairro que já está nos nossos dados (tabela de rotas, bairros guardados, ruas já entregues)
+    if "bairro" not in r:
+        ts = _sem(t)
+        for nome in sorted({b for b in bairros_conhecidos if len(_sem(b)) >= 4}, key=lambda b: -len(b)):
+            achou = False
+            for m in _re.finditer(r"(?<![a-z0-9])" + _re.escape(_sem(nome)) + r"(?![a-z0-9])", ts):
+                antes = ts[:m.start()]
+                if _re.search(r"\b(rua|avenida|av|travessa|alameda|estrada|praca|beco|r)\.?\s*$", antes):
+                    continue
+                pre = _re.search(r"(?:\b(?:no|na|em)\s+)?(?:\bbairro\s+)?(?:\b(?:do|da|de|dos|das)\s+)?$", antes)
+                r["bairro"] = nome
+                t = t[:pre.start() if pre else m.start()] + " " + t[m.end():]
+                achou = True
+                break
+            if achou:
+                break
     # 2b) primeira linha sem número e que não é rua = nome do cliente
     partes = [x.strip() for x in t.split("|") if x.strip(" ,;-")]
     if len(partes) > 1 and "cliente" not in r and not _re.search(r"\d", partes[0]) \
-            and not _re.match(r"(?i)(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)\b", partes[0]):
+            and not _re.search(r"(?i)\bbairro\b", partes[0]) and len(partes[0].split()) <= 4 \
+            and not _re.match(r"(?i)(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)\b", partes[0]):
         r["cliente"] = partes.pop(0)
     t = " | ".join(partes)
     # 3) ponto de referência (do "próximo a..." até o fim)
@@ -278,6 +307,11 @@ def parse_endereco(texto, bairros_conhecidos=()):
         t = t[:m.start()] + " " + t[m.end():]
     # 5) complemento: bloco, apartamento, casa, torre...
     comp = []
+    def _c2(mm):
+        txt = mm.group(0).strip().lower()
+        comp.append(txt[:1].upper() + txt[1:])
+        return " "
+    t = _re.sub(r"(?i)\b(?:casa|sobrado|apartamento)\s+(?:de\s+|do\s+|da\s+|dos\s+)?(?:baixo|cima|fundos|fundo|frente|t[ée]rrea)(?![A-Za-zÀ-ú])|\b(?:fundos|t[ée]rreo|embaixo|em cima)(?![A-Za-zÀ-ú])", _c2, t)
     def _c(mm):
         comp.append(titulo(mm.group(1).replace(".", "")) + " " + mm.group(3).upper())
         return " "
@@ -288,7 +322,7 @@ def parse_endereco(texto, bairros_conhecidos=()):
     # 6) bairro escrito ("bairro atalaia")
     m = _re.search(r"(?i)[\s,;|-]*\bbairro\s*[:\-]?\s*([^,;|]+)", t)
     if m:
-        r.setdefault("bairro", m.group(1).strip())
+        r.setdefault("bairro", _re.sub(r"(?i)^(do|da|de|dos|das)\s+", "", m.group(1).strip()))
         t = (t[:m.start()] + " " + t[m.end():]).strip(" ,;|-")
     # 7) rua + número (+ bairro que vem depois do número)
     nums = list(_re.finditer(r"(?i)(?:\b(?:n[º°o.]?|n[úu]mero|num\.?)\s*)?\b(\d+[A-Za-z]?|s/n|sem n[úu]mero)\b", t))
@@ -312,11 +346,15 @@ def parse_endereco(texto, bairros_conhecidos=()):
         rua = _re.sub(r"(?i)[\s,]+(n[º°o.]?|n[úu]mero|num\.?)$", "", rua).strip(" ,;|-")
         resto = t[esc.end():].strip(" ,;|-")
         resto = _re.sub(r"(?i)^(no|na|em|bairro)\s+", "", resto).strip(" ,;|-")
+        resto = _re.sub(r"(?i)^(do|da|de|dos|das)\s+", "", resto).strip(" ,;|-") if "bairro" in t.lower() else resto
         r["numero"] = esc.group(1).replace("sem número", "s/n").replace("sem numero", "s/n")
         if rua:
             r["rua"] = rua
         if resto and "bairro" not in r:
-            r["bairro"] = resto
+            if len(resto.split()) <= 2 or _re.match(r"(?i)(jardim|vila|parque|residencial|loteamento|conjunto|bela|santa|santo|s[ãa]o|nova|novo|alto|bom|boa)\b", resto):
+                r["bairro"] = resto
+            else:
+                r["complemento"] = ", ".join(x for x in (r.get("complemento"), resto[:1].upper() + resto[1:]) if x)
     elif t:
         r.setdefault("rua", t)
     if cond:
@@ -326,8 +364,18 @@ def parse_endereco(texto, bairros_conhecidos=()):
         m = _re.match(r"(?i)^(\D+?)\s+((?:rua|avenida|av\.?|travessa|alameda|estrada|rodovia|pra[çc]a|beco)\s.*)$", r["rua"])
         if m and "cliente" not in r:
             r["cliente"], r["rua"] = m.group(1).strip(" ,;|-"), m.group(2)
+    if r.get("rua") and not _re.match(r"(?i)^(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento)(?![A-Za-zÀ-ú])", r["rua"]):
+        r["rua"] = "Rua " + r["rua"]
     if r.get("rua"):
         r["rua"] = titulo(_re.sub(r"(?i)^(r\.?|av\.?)\s+", lambda m: "Rua " if m.group(1).lower().startswith("r") else "Avenida ", r["rua"]))
+    if r.get("rua") and not r.get("bairro"):                         # rua que já foi entregue antes: puxa bairro e CEP do cadastro
+        kr = _chave_rua(r["rua"])
+        for x in ruas or ():
+            if x and _chave_rua(x[0]) == kr and x[1]:
+                r["bairro"] = x[1]
+                if len(x) > 2 and x[2] and "cep" not in r:
+                    r["cep"] = x[2]
+                break
     if r.get("bairro"):
         b = r["bairro"].strip()
         for nome in bairros_conhecidos:

@@ -127,7 +127,7 @@ function montarForm(){
     if(d.length>2)o="("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+(d.length>(d.length>10?7:6)?"-"+d.slice(d.length>10?7:6):"");
     this.value=o});
   function aplicaCola(txt){
-    var bs=Object.keys(S.bairros||{}).map(function(k){return S.bairros[k].bairro}).concat(((ent().bairros_extra)||[]).map(function(b){return b.bairro})),d=lerEndereco(txt,bs),i=document.getElementById("i_cola");
+    var rs=ent().ruas||[],bs=Object.keys(S.bairros||{}).map(function(k){return S.bairros[k].bairro}).concat(((ent().bairros_extra)||[]).map(function(b){return b.bairro}),rs.map(function(r){return r[1]}).filter(Boolean)),d=lerEndereco(txt,bs,rs),i=document.getElementById("i_cola");
     if(!Object.keys(d).length){i.innerHTML='<span style="color:#b00020">Não achei endereço nesse texto. Preencha à mão.</span>';return}
     if(d.rua&&(!d.bairro||!d.cep)){(ent().ruas||[]).some(function(r){if(norm(r[0])===norm(d.rua)){if(!d.bairro&&r[1])d.bairro=r[1];if(!d.cep&&r[2])d.cep=r[2];return true}})}
     var map={cliente:"f_cliente",telefone:"f_tel",rua:"f_end",numero:"f_num",complemento:"f_comp",bairro:"f_bairro",cep:"f_cep",referencia:"f_ref"};
@@ -288,8 +288,10 @@ window.feito=function(id){
 /* Lê uma mensagem de WhatsApp e separa cliente, telefone, rua, número, complemento, bairro, CEP e referência.
    Mesma lógica de agenda.parse_endereco (no programa do computador): mantenha as duas iguais. */
 function tituloCase(t){var m={de:1,da:1,do:1,das:1,dos:1,e:1};return String(t||"").trim().split(/\s+/).filter(Boolean).map(function(w,i){var l=w.toLowerCase();return(i>0&&m[l])?l:l.charAt(0).toUpperCase()+l.slice(1)}).join(" ")}
-function lerEndereco(texto,bairrosConhecidos){
-  var r={},t=String(texto||"").replace(/\r/g,"\n"),m;
+function semAc(x){return String(x||"").normalize("NFC").split("").map(function(ch){return ch.normalize("NFD").charAt(0).toLowerCase()}).join("")}
+function chaveRua(x){return norm(x).replace(/^(rua|r|avenida|av|travessa|tv|alameda|estrada|rodovia|praca|beco)\.?\s+/,"")}
+function lerEndereco(texto,bairrosConhecidos,ruas){
+  var r={},t=String(texto||"").normalize("NFC").replace(/\r/g,"\n"),m;
   var rot={nome:"cliente",cliente:"cliente",telefone:"telefone",tel:"telefone",celular:"telefone",whatsapp:"telefone",whats:"telefone","endereco":"rua","endereço":"rua",rua:"rua",bairro:"bairro",cep:"cep",complemento:"complemento",comp:"complemento","numero":"numero","número":"numero",n:"numero","referencia":"referencia","referência":"referencia","ponto de referencia":"referencia","ponto de referência":"referencia",ref:"referencia",obs:"obs"};
   var sobra=[];
   t.split("\n").forEach(function(linha){
@@ -305,8 +307,16 @@ function lerEndereco(texto,bairrosConhecidos){
   if(m){if(!r.cep)r.cep=m[0].replace(/\D/g,"");t=t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)}
   if(r.telefone)r.telefone=limpaTel(r.telefone);
   if(r.cep)r.cep=r.cep.replace(/\D/g,"").slice(0,8);
+  if(!r.bairro){var ts=semAc(t),lista=[];(bairrosConhecidos||[]).forEach(function(b){if(semAc(b).length>=4&&lista.indexOf(b)<0)lista.push(b)});
+    lista.sort(function(a,b){return b.length-a.length});
+    for(var li=0;li<lista.length&&!r.bairro;li++){
+      var rx=new RegExp("(^|[^a-z0-9])"+semAc(lista[li]).replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![a-z0-9])","g"),mx;
+      while((mx=rx.exec(ts))){var ini=mx.index+mx[1].length,fim=ini+semAc(lista[li]).length,antes=ts.slice(0,ini);
+        if(/\b(rua|avenida|av|travessa|alameda|estrada|praca|beco|r)\.?\s*$/.test(antes)){continue}
+        var pm=antes.match(/(?:\b(?:no|na|em)\s+)?(?:\bbairro\s+)?(?:\b(?:do|da|de|dos|das)\s+)?$/),cut=pm?pm.index:ini;
+        r.bairro=lista[li];t=t.slice(0,cut)+" "+t.slice(fim);break}}}
   var partes=t.split("|").map(function(x){return x.trim()}).filter(function(x){return x.replace(/[ ,;-]/g,"")});
-  if(partes.length>1&&!r.cliente&&!/\d/.test(partes[0])&&!/^(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)(?![A-Za-zÀ-ú])/i.test(partes[0]))r.cliente=partes.shift();
+  if(partes.length>1&&!r.cliente&&!/\d/.test(partes[0])&&!/\bbairro\b/i.test(partes[0])&&partes[0].split(/\s+/).length<=4&&!/^(no|na|em|do|da|de|rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento|bairro|pr[óo]ximo|perto|ao lado|em frente)(?![A-Za-zÀ-ú])/i.test(partes[0]))r.cliente=partes.shift();
   t=partes.join(" | ");
   m=t.match(/[\s,;|-]*\b(pr[óo]ximo|perto|ao lado|em frente|atr[aá]s d|esquina|do lado|refer[êe]ncia|ref(?=\s*[:.]))(?![A-Za-zÀ-ú]).*$/i);
   if(m){var ref=m[0].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/^(refer[êe]ncia|ref)\s*[:.]?\s*/i,"");if(!r.referencia)r.referencia=ref;t=t.slice(0,m.index)}
@@ -315,11 +325,12 @@ function lerEndereco(texto,bairrosConhecidos){
   if(m){var pal=m[1].toLowerCase();pal=pal.indexOf("resid")===0?"Residencial":(pal.indexOf("edif")===0?"Edifício":"Condomínio");
     cond=pal+" "+tituloCase(m[2]);t=t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)}
   var comp=[];
+  t=t.replace(/\b(?:casa|sobrado|apartamento)\s+(?:de\s+|do\s+|da\s+|dos\s+)?(?:baixo|cima|fundos|fundo|frente|t[ée]rrea)(?![A-Za-zÀ-ú])|\b(?:fundos|t[ée]rreo|embaixo|em cima)(?![A-Za-zÀ-ú])/gi,function(x){x=x.trim().toLowerCase();comp.push(x.charAt(0).toUpperCase()+x.slice(1));return " "});
   t=t.replace(/\b(bloco|bl|torre|apartamento|apto|apt|ap|casa|sala|loja|lote|quadra|qd|lt)\.?\s*(n[º°o.]?\s*)?(\d+[A-Za-z]?|[A-Za-z])(?![A-Za-zÀ-ú0-9])/gi,function(x,a,b,c){comp.push(tituloCase(a.replace(".",""))+" "+c.toUpperCase());return " "});
   if(comp.length){r.complemento=(r.complemento?[r.complemento]:[]).concat(comp.map(function(c){return c.replace(/^Apto /,"Ap ").replace(/^Apt /,"Ap ").replace(/^Apartamento /,"Ap ").replace(/^Bl /,"Bloco ")})).join(", ")}
   t=t.replace(/\s+/g," ").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
   m=t.match(/[\s,;|-]*\bbairro\s*[:\-]?\s*([^,;|]+)/i);
-  if(m){if(!r.bairro)r.bairro=m[1].trim();t=(t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"")}
+  if(m){if(!r.bairro)r.bairro=m[1].trim().replace(/^(do|da|de|dos|das)\s+/i,"");t=(t.slice(0,m.index)+" "+t.slice(m.index+m[0].length)).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"")}
   var nums=[],re=/(?:\b(?:n[º°o.]?|n[úu]mero|num\.?)\s*)?\b(\d+[A-Za-z]?|s\/n|sem n[úu]mero)\b/gi,mm2;
   while((mm2=re.exec(t)))nums.push({i:mm2.index,e:mm2.index+mm2[0].length,txt:mm2[0],n:mm2[1]});
   var esc=null;
@@ -329,11 +340,14 @@ function lerEndereco(texto,bairrosConhecidos){
   if(esc){
     var rua=t.slice(0,esc.i).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/[\s,]+(n[º°o.]?|n[úu]mero|num\.?)$/i,"").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
     var resto=t.slice(esc.e).replace(/^[ ,;|-]+|[ ,;|-]+$/g,"").replace(/^(no|na|em|bairro)\s+/i,"").replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");
-    r.numero=esc.n.replace(/sem n[úu]mero/i,"s/n");if(rua)r.rua=rua;if(resto&&!r.bairro)r.bairro=resto}
+    if(/\bbairro\b/i.test(t))resto=resto.replace(/^(do|da|de|dos|das)\s+/i,"");
+    r.numero=esc.n.replace(/sem n[úu]mero/i,"s/n");if(rua)r.rua=rua;if(resto&&!r.bairro){if(resto.split(/\s+/).length<=2||/^(jardim|vila|parque|residencial|loteamento|conjunto|bela|santa|santo|s[ãa]o|nova|novo|alto|bom|boa)(?![A-Za-zÀ-ú])/i.test(resto))r.bairro=resto;else r.complemento=[r.complemento,resto.charAt(0).toUpperCase()+resto.slice(1)].filter(Boolean).join(", ")}}
   else if(t&&!r.rua)r.rua=t;
   if(cond)r.numero=((r.numero||"")+" ("+cond+")").trim();
   if(r.rua){var mr=r.rua.match(/^(\D+?)\s+((?:rua|avenida|av\.?|travessa|alameda|estrada|rodovia|pra[çc]a|beco)\s[\s\S]*)$/i);if(mr&&!r.cliente){r.cliente=mr[1].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");r.rua=mr[2]}}
   if(r.rua)r.rua=tituloCase(r.rua.replace(/^(r\.?|av\.?)\s+/i,function(x,p){return p.toLowerCase().charAt(0)==="r"?"Rua ":"Avenida "}));
+  if(r.rua&&!/^(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento)(?![A-Za-zÀ-ú])/i.test(r.rua))r.rua="Rua "+r.rua;
+  if(r.rua&&!r.bairro){var kr=chaveRua(r.rua);(ruas||[]).some(function(x){if(x&&chaveRua(x[0])===kr&&x[1]){r.bairro=x[1];if(x[2]&&!r.cep)r.cep=x[2];return true}})}
   if(r.bairro){var bb=r.bairro.trim(),ach=null;(bairrosConhecidos||[]).forEach(function(n){if(!ach&&norm(n)===norm(bb))ach=n});r.bairro=ach||tituloCase(bb)}
   if(r.cliente)r.cliente=tituloCase(r.cliente);
   Object.keys(r).forEach(function(k){if(!r[k])delete r[k]});

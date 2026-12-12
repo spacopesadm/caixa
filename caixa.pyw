@@ -2963,8 +2963,9 @@ class App:
         pinfo = tk.Label(pbar, text="Copiou a mensagem do cliente no WhatsApp? Clique ao lado e o endereço é separado sozinho.", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=560)
 
         def aplicar_texto(txt):
-            conhecidos = [n for n, _b in self.todos_bairros()]
-            d = agenda.parse_endereco(txt, conhecidos)
+            ruas_c = [[r["rua"], r.get("bairro", ""), r.get("cep", "")] for r in self.ruas_lista()]
+            conhecidos = [n for n, _b in self.todos_bairros()] + [x[1] for x in ruas_c if x[1]]
+            d = agenda.parse_endereco(txt, conhecidos, ruas_c)
             if not d:
                 pinfo.configure(text="Não achei endereço nesse texto. Preencha à mão.", fg=RED)
                 return
