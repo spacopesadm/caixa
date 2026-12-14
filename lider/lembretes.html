@@ -66,10 +66,15 @@ var conectado=function(){return !!(S.u&&S.t)};
 var $=document.getElementById("app");
 var $v=function(id){var e=document.getElementById(id);return e?e.value:""};
 
+var TIPOSL=["Lembrete","Aviso","Atendimento","Mandar mensagem","Ligar","Cobrar"],CLI=["Mandar mensagem","Ligar","Cobrar"];
+function limpaTel(v){var d=String(v||"").replace(/\D/g,"");if(d.length>11)d=d.replace(/^0+/,"");if(d.length>11&&d.indexOf("55")===0)d=d.slice(2);return d.slice(0,11)}
+var DICAS={"Lembrete":"Lembrete para quem está no caixa na hora marcada.","Aviso":"Aviso simples para a equipe na hora marcada.","Atendimento":"Compromisso com horário (cliente vem à loja, visita etc.).","Mandar mensagem":"Na hora marcada o caixa avisa; no computador, o botão WhatsApp abre a conversa com o texto dos detalhes pronto.","Ligar":"Na hora marcada o caixa avisa para ligar para a cliente.","Cobrar":"Na hora marcada o caixa avisa; o computador traz uma mensagem de lembrete de pagamento pronta."};
+window.trocaTipoL=function(){var t=$v("l_tipo"),c=CLI.indexOf(t)>=0;document.getElementById("w_cli").style.display=c?"block":"none";document.getElementById("d_tipo").textContent=DICAS[t]||"";
+  document.getElementById("l_det_lab").textContent=t==="Mandar mensagem"?"Mensagem para enviar (aparece pronta no WhatsApp)":"Detalhes (opcional)"};
 function lista(){
   if(A){try{return JSON.parse(A.lista()||"[]")}catch(e){return []}}
   var a=(S.snap&&S.snap.agenda)||[],hoje=iso(new Date());
-  return a.filter(function(x){return x.tipo==="Lembrete"&&x.data>=hoje&&!x.feito}).map(function(x){
+  return a.filter(function(x){return TIPOSL.indexOf(x.tipo)>=0&&x.data>=hoje&&!x.feito}).map(function(x){
     return {id:x.id,quando:new Date(x.data+"T"+(x.hora||"00:00")).getTime(),titulo:x.titulo,texto:x.detalhe||"",caixa:1}}).sort(function(p,q){return p.quando-q.quando});
 }
 function desenhaLista(){
@@ -94,11 +99,15 @@ window.apagarL=function(id){
 };
 function msg(t,erro){S.msg=t;S.erro=erro?1:0;var e=document.getElementById("msg");if(e){e.style.display="block";e.className="info "+(erro?"i-bad":"i-ok");e.textContent=t}}
 window.agendarL=function(teste){
+  var tipo=$v("l_tipo")||"Lembrete",cli=$v("l_cli").trim(),telc=limpaTel($v("l_tel")),ehCli=CLI.indexOf(tipo)>=0;
   var titulo=$v("l_titulo").trim(),det=$v("l_det").trim(),dia=$v("l_dia"),hora=$v("l_hora"),antes=parseInt($v("l_antes"),10)||0,noCaixa=conectado(),quem=$v("l_vend").trim();
   var quando;
   if(teste){quando=Date.now()+60000;titulo=titulo||"Teste de lembrete";dia=iso(new Date(quando));hora=pad(new Date(quando).getHours())+":"+pad(new Date(quando).getMinutes());antes=0;noCaixa=false;quem=""}
   else{
-    if(!titulo){msg("Escreva o que é o lembrete (ex.: Ligar para a Maria).",1);return}
+    if(ehCli&&!titulo&&cli)titulo=tipo+" - "+cli;
+    if(!titulo){msg(ehCli?"Escreva o nome da cliente ou o título.":"Escreva o que é o lembrete (ex.: Ligar para a Maria).",1);return}
+    if(ehCli&&telc&&(telc.length<10||telc.length>11)){msg("Telefone inválido: use DDD + número.",1);return}
+    if(tipo==="Mandar mensagem"&&!telc){msg("Para mandar mensagem, preencha o telefone da cliente.",1);return}
     if(!dia||!hora){msg("Escolha o dia e a hora.",1);return}
     quando=new Date(dia+"T"+hora).getTime()-antes*60000;
     if(!(quando>Date.now())){msg("Esse horário (com o aviso antecipado) já passou.",1);return}
@@ -119,15 +128,17 @@ window.agendarL=function(teste){
     desenhaLista();
   }
   if(noCaixa&&conectado()){
-    put("pedidos/"+iso(new Date())+"/"+pid,{k:"ag",op:"add",ts:ts,item:{tipo:"Lembrete",data:dia,hora:hora,antes:antes,titulo:titulo,detalhe:det}}).then(function(){
-      if(!A&&S.snap){(S.snap.agenda=S.snap.agenda||[]).push({id:iid,data:dia,hora:hora,tipo:"Lembrete",titulo:titulo,detalhe:det})}
+    put("pedidos/"+iso(new Date())+"/"+pid,{k:"ag",op:"add",ts:ts,item:{tipo:tipo,data:dia,hora:hora,antes:antes,titulo:titulo,detalhe:det,cliente:ehCli?cli:"",telefone:ehCli?telc:""}}).then(function(){
+      if(!A&&S.snap){(S.snap.agenda=S.snap.agenda||[]).push({id:iid,data:dia,hora:hora,tipo:tipo,titulo:titulo,detalhe:det})}
       final()}).catch(function(){if(A){final();msg("Agendado só neste celular (não consegui falar com o caixa agora).",0)}else msg("Não consegui enviar para o caixa. Verifique a internet.",1)});
   }else final();
 };
 function montar(){
   var amanha=new Date(Date.now()+86400000);
-  $.innerHTML='<div class="card"><label>O que é o lembrete? <i>*</i></label><input id="l_titulo" maxlength="120" placeholder="Ex.: Ligar para a Maria sobre o condicional">'+
-    '<label>Detalhes (opcional)</label><textarea id="l_det" rows="2" maxlength="300"></textarea>'+
+  $.innerHTML='<div class="card"><label>O que é? <i>*</i></label><select id="l_tipo" onchange="trocaTipoL()">'+TIPOSL.map(function(t){return '<option>'+t+'</option>'}).join("")+'</select><div id="d_tipo" class="sub" style="margin:4px 2px 0"></div>'+
+    '<div id="w_cli" style="display:none"><label>Nome da cliente</label><input id="l_cli" maxlength="80" autocomplete="off"><label>Telefone (DDD + número)</label><input id="l_tel" inputmode="tel" autocomplete="off" placeholder="(33) 99999-9999"></div>'+
+    '<label>Título <i>*</i></label><input id="l_titulo" maxlength="120" placeholder="Ex.: Ligar para a Maria sobre o condicional">'+
+    '<label id="l_det_lab">Detalhes (opcional)</label><textarea id="l_det" rows="2" maxlength="300"></textarea>'+
     '<div class="row"><div><label>Dia <i>*</i></label><input id="l_dia" type="date" value="'+iso(new Date())+'" min="'+iso(new Date())+'"></div>'+
     '<div><label>Hora <i>*</i></label><input id="l_hora" type="time"></div></div>'+
     '<label>Avisar antes</label><select id="l_antes"><option value="0">Na hora</option><option value="5">5 minutos antes</option><option value="15">15 minutos antes</option><option value="30">30 minutos antes</option><option value="60">1 hora antes</option><option value="120">2 horas antes</option></select>'+
@@ -139,7 +150,7 @@ function montar(){
     '</div>'+(A?'<p class="sub">O aviso toca neste celular na hora marcada, mesmo com o app fechado. Na primeira vez, permita as notificações e os alarmes.</p>':
       '<p class="sub">Dica: no celular Android com o app Entregas Spaço Pés, o aviso toca no próprio celular. Aqui, o lembrete aparece e avisa no computador do caixa.</p>')+'<div id="lista"></div>';
   document.getElementById("msg").style.display="none";
-  desenhaLista();
+  trocaTipoL();desenhaLista();
 }
 montar();
 function ciclo(){if(!conectado()||A){return}get("meta").then(function(m){return get("dias/"+((m&&m.ultimo)||iso(new Date())))}).then(function(sn){S.snap=sn;desenhaLista()}).catch(function(){}).then(function(){setTimeout(ciclo,8000)})}

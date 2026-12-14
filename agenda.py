@@ -12,7 +12,9 @@ import uuid
 TIPOS_ENTREGA = ["Entrega", "Condicional (Levar)", "Condicional (Buscar)", "Troca"]
 BUSCAR = "Vem buscar"        # a cliente (ou alguém por ela) vem buscar na loja: sem endereço, com controle de pagamento
 FORMAS_PAGTO = ["Pix", "Cartão de débito", "Cartão de crédito", "Dinheiro", "Link de pagamento", "Outra forma"]
-TIPOS = TIPOS_ENTREGA + [BUSCAR, "Condicional", "Buscar condicional", "Atendimento", "Lembrete", "Aviso"]
+LEMBRETES = ["Lembrete", "Aviso", "Atendimento", "Mandar mensagem", "Ligar", "Cobrar"]
+TIPOS_CLIENTE = ["Mandar mensagem", "Ligar", "Cobrar"]          # lembretes ligados a uma cliente (nome e telefone)
+TIPOS = TIPOS_ENTREGA + [BUSCAR, "Condicional", "Buscar condicional"] + LEMBRETES
 EXTRAS = ("cliente", "bairro", "cep", "telefone", "vendedor", "janela", "zona", "tempo", "endereco", "numero", "complemento", "referencia", "obs", "quem_busca", "pago", "pagamento")
 ANTES = [0, 5, 10, 15, 30, 60]
 
@@ -373,14 +375,20 @@ def parse_endereco(texto, bairros_conhecidos=(), ruas=()):
         r["rua"] = "Rua " + r["rua"]
     if r.get("rua"):
         r["rua"] = titulo(_re.sub(r"(?i)^(r\.?|av\.?)\s+", lambda m: "Rua " if m.group(1).lower().startswith("r") else "Avenida ", r["rua"]))
-    if r.get("rua") and not r.get("bairro"):                         # rua que já foi entregue antes: puxa bairro e CEP do cadastro
+    if r.get("rua") and ruas:                                       # rua conhecida (cadastro da loja + base de Valadares)
         kr = _chave_rua(r["rua"])
-        for x in ruas or ():
-            if x and _chave_rua(x[0]) == kr and x[1]:
-                r["bairro"] = x[1]
-                if len(x) > 2 and x[2] and "cep" not in r:
+        ach = [x for x in ruas if x and _chave_rua(x[0]) == kr]
+        if ach and not r.get("bairro"):
+            usu = [x for x in ach if len(x) > 3 and x[3]]
+            esc = usu[0] if usu else (ach[0] if len({_sem(x[1]) for x in ach if x[1]}) == 1 else None)
+            if esc and esc[1]:
+                r["bairro"] = esc[1]
+        if ach and "cep" not in r and r.get("bairro"):
+            kb = _sem(r["bairro"])
+            for x in ach:
+                if _sem(x[1]) == kb and len(x) > 2 and x[2]:
                     r["cep"] = x[2]
-                break
+                    break
     if r.get("bairro"):
         b = r["bairro"].strip()
         for nome in bairros_conhecidos:
@@ -447,6 +455,12 @@ def mensagem_whatsapp(it, loja="Spaço Pés"):
     except Exception:
         d = ""
     tipo = str(it.get("tipo") or "Entrega")
+    if tipo in TIPOS_CLIENTE:
+        if str(it.get("detalhe") or "").strip():
+            return str(it["detalhe"]).strip()
+        if tipo == "Cobrar":
+            return "Olá, %s! Tudo bem? Passando para lembrar do pagamento pendente na %s. Qualquer dúvida é só chamar! 😊" % (nome, loja)
+        return "Olá, %s! Tudo bem? Aqui é da %s. 😊" % (nome, loja)
     if tipo == BUSCAR:
         txt = "Olá, %s! Seu pedido na %s já está pronto para retirada. " % (nome, loja)
         if not str(it.get("pago") or "").lower().startswith("s"):

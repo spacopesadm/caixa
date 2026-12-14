@@ -70,6 +70,11 @@ function url(c){return S.u+"/lojas/"+encodeURIComponent(S.t)+"/"+c+".json"}
 function get(c){return fetch(url(c),{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
 function put(c,d){return fetch(url(c),{method:"PUT",body:JSON.stringify(d)}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
 
+S.base=[];S.dlSig="";
+function todasRuas(){var u=((S.snap&&S.snap.entregas&&S.snap.entregas.ruas)||[]).map(function(r){return [r[0],r[1]||"",r[2]||"",1]});return u.concat(S.base)}
+function montaDl(){var u=((S.snap&&S.snap.entregas&&S.snap.entregas.ruas)||[]),sig=S.base.length+"|"+u.length+"|"+(u[0]||[]).join(",");if(sig===S.dlSig)return;S.dlSig=sig;
+  var dl=document.getElementById("dl_ruas");if(!dl){dl=document.createElement("datalist");dl.id="dl_ruas";document.body.appendChild(dl)}
+  dl.innerHTML=todasRuas().map(function(r){return '<option value="'+esc(r[0])+'" label="'+esc(r[1])+'"></option>'}).join("")}
 function ent(){return (S.snap&&S.snap.entregas)||{janelas:[],dias:[],vendedores:[]}}
 function proximoDiaValido(){
   var d=new Date(),e=ent();
@@ -95,12 +100,13 @@ function montarForm(){
       '<div><label>Como foi o pagamento? <i id="i_forma"></i></label><select id="f_forma"><option value="">Escolha</option>'+FORMAS.map(function(t){return '<option>'+t+'</option>'}).join("")+'</select></div></div></div>'+
     '<div id="w_end">'+
     '<div class="info i-n" style="margin:8px 0 0"><b>Copiou a mensagem do cliente?</b> Cole aqui que eu separo o endereço sozinho.<textarea id="f_cola" rows="2" style="width:100%;margin-top:6px" placeholder="Cole aqui a mensagem do WhatsApp"></textarea><div id="i_cola" style="margin-top:4px;font-size:13px"></div></div>'+
-    '<datalist id="dl_ruas">'+(e.ruas||[]).map(function(r){return '<option value="'+esc(r[0])+'">'+esc(r[1]||"")+'</option>'}).join("")+'</datalist>'+
     '<label>Bairro <i>*</i></label><input id="f_bairro" autocomplete="off" placeholder="Digite o começo do nome (ex.: cen, sant)">'+
     '<div id="sug"></div><div id="i_bairro"></div>'+
-    '<label>Endereço <small>(só a rua)</small> <i>*</i></label><input id="f_end" list="dl_ruas" autocomplete="off" placeholder="Ex.: Rua do Ferro">'+
+    '<label>Endereço <small>(só a rua)</small> <i>*</i></label><input id="f_end" list="dl_ruas" autocomplete="off" placeholder="Ex.: Rua do Ferro"><div id="i_rua" style="font-size:13px;margin-top:4px"></div>'+
     '<label>Número <small>(ou s/n; pode incluir o condomínio)</small> <i>*</i></label><input id="f_num" autocomplete="off" placeholder="Ex.: 307 (Condomínio Luzia)">'+
     '<label>Complemento</label><input id="f_comp" autocomplete="off" placeholder="Ex.: Bloco 10, Ap 101">'+
+    '<label>Outro nome da rua <small>(nome antigo ou novo, opcional)</small></label><input id="f_alt" autocomplete="off" placeholder="Ex.: o outro nome que o cliente usa">'+
+    '<label>Outro nome da rua <small>(nome antigo ou novo, opcional)</small></label><input id="f_alt" autocomplete="off" placeholder="Se a rua tem outro nome, escreva aqui">'+
     '<label>Ponto de referência</label><input id="f_ref" autocomplete="off" placeholder="Ex.: ao lado da padaria, portão azul">'+
     '<div class="row"><div><label>CEP (opcional)</label><input id="f_cep" inputmode="numeric" placeholder="00000-000" autocomplete="off"></div></div></div>'+
     '<div id="w_dia"><div class="row"><div><label>Dia <i>*</i></label><input id="f_data" type="date" min="'+iso(new Date())+'" value="'+proximoDiaValido()+'"></div>'+
@@ -127,9 +133,8 @@ function montarForm(){
     if(d.length>2)o="("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+(d.length>(d.length>10?7:6)?"-"+d.slice(d.length>10?7:6):"");
     this.value=o});
   function aplicaCola(txt){
-    var rs=ent().ruas||[],bs=Object.keys(S.bairros||{}).map(function(k){return S.bairros[k].bairro}).concat(((ent().bairros_extra)||[]).map(function(b){return b.bairro}),rs.map(function(r){return r[1]}).filter(Boolean)),d=lerEndereco(txt,bs,rs),i=document.getElementById("i_cola");
+    var rs=todasRuas(),bs=Object.keys(S.bairros||{}).map(function(k){return S.bairros[k].bairro}).concat(((ent().bairros_extra)||[]).map(function(b){return b.bairro}),rs.map(function(r){return r[1]}).filter(Boolean).filter(function(v,ix,a){return a.indexOf(v)===ix})),d=lerEndereco(txt,bs,rs),i=document.getElementById("i_cola");
     if(!Object.keys(d).length){i.innerHTML='<span style="color:#b00020">Não achei endereço nesse texto. Preencha à mão.</span>';return}
-    if(d.rua&&(!d.bairro||!d.cep)){(ent().ruas||[]).some(function(r){if(norm(r[0])===norm(d.rua)){if(!d.bairro&&r[1])d.bairro=r[1];if(!d.cep&&r[2])d.cep=r[2];return true}})}
     var map={cliente:"f_cliente",telefone:"f_tel",rua:"f_end",numero:"f_num",complemento:"f_comp",bairro:"f_bairro",cep:"f_cep",referencia:"f_ref"};
     Object.keys(map).forEach(function(k){if(d[k]){var el=document.getElementById(map[k]);el.value=d[k];if(k==="telefone"||k==="cep"||k==="bairro")el.dispatchEvent(new Event("input"))}});
     var falta=[["rua","rua"],["numero","número"],["bairro","bairro"]].filter(function(p){return !d[p[0]]}).map(function(p){return p[1]});
@@ -139,9 +144,13 @@ function montarForm(){
   cola.addEventListener("input",function(){clearTimeout(tc);tc=setTimeout(function(){if(cola.value.trim().length>8)aplicaCola(cola.value)},350)});
   document.getElementById("f_end").addEventListener("input",function(){var v=this.value;
     if(v.length>28&&/\d/.test(v)){cola.value=v;aplicaCola(v);return}
-    var r=(ent().ruas||[]).filter(function(x){return x[0]===v})[0];
-    if(r){if(r[1]&&!val("f_bairro").trim()){document.getElementById("f_bairro").value=r[1];document.getElementById("f_bairro").dispatchEvent(new Event("input"))}
-      if(r[2]&&!val("f_cep").trim())document.getElementById("f_cep").value=r[2]}});
+    var kv=chaveRua(v),ach=todasRuas().filter(function(x){return chaveRua(x[0])===kv}),ir=document.getElementById("i_rua");
+    if(!ach.length){ir.innerHTML=v.trim().length>=3?'<span style="color:#6b7280">Rua fora da lista: ao salvar ela fica cadastrada para as próximas vezes.</span>':"";return}
+    var bs=val("f_bairro").trim(),usu=ach.filter(function(x){return x[3]}),dist={};ach.forEach(function(x){if(x[1])dist[x[1]]=1});var nb=Object.keys(dist);
+    var esc2=bs?ach.filter(function(x){return norm(x[1])===norm(bs)})[0]:(usu[0]||(nb.length===1?ach[0]:null));
+    if(esc2){if(!bs&&esc2[1]){document.getElementById("f_bairro").value=esc2[1];document.getElementById("f_bairro").dispatchEvent(new Event("input"))}
+      if(esc2[2])document.getElementById("f_cep").value=esc2[2].length===8?esc2[2].slice(0,5)+"-"+esc2[2].slice(5):esc2[2];ir.innerHTML=""}
+    else ir.innerHTML='<span style="color:#b45309">Essa rua existe em mais de um bairro: '+esc(nb.slice(0,5).join(", "))+(nb.length>5?"...":"")+'. Escolha o bairro.</span>'});
   document.getElementById("f_cep").addEventListener("input",function(){var d=this.value.replace(/\D/g,"").slice(0,8);this.value=d.length>5?d.slice(0,5)+"-"+d.slice(5):d});
   document.getElementById("f_bairro").addEventListener("input",function(){sugerir();infoBairro()});
   document.getElementById("f_bairro").addEventListener("focus",sugerir);
@@ -221,7 +230,7 @@ function msg(t,erro){var m=document.getElementById("f_msg");if(m)m.innerHTML=t?'
 function enviar(){
   var s=S.snap;if(!s){msg("Sem conexão com o caixa. Tente de novo.",true);return}
   var f={vendedor:val("f_vend").trim(),tipo:val("f_tipo"),cliente:val("f_cliente").trim(),telefone:val("f_tel"),bairro:val("f_bairro").trim(),
-         endereco:val("f_end").trim(),numero:val("f_num").trim(),complemento:val("f_comp").trim(),referencia:val("f_ref").trim(),cep:val("f_cep"),data:val("f_data"),janela:val("f_jan"),detalhe:val("f_det").trim()};
+         endereco:val("f_end").trim(),numero:val("f_num").trim(),rua_alt:val("f_alt").trim(),complemento:val("f_comp").trim(),referencia:val("f_ref").trim(),cep:val("f_cep"),data:val("f_data"),janela:val("f_jan"),detalhe:val("f_det").trim()};
   var tel=limpaTel(f.telefone),busca=f.tipo==="Vem buscar";
   if(!f.vendedor)return msg("Escreva o nome do vendedor.",true);
   if(!f.cliente)return msg("Escreva o nome do cliente.",true);
@@ -255,7 +264,7 @@ function enviar(){
     if(edit){sairEdicao();S.env["x|"+edit]=1;msg("Alteração enviada! Aparece na lista em alguns segundos.",false);
       S.lista.push({id:"novo"+ts,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,endereco:f.endereco,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1});
       desenhaLista();return}
-    ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
+    ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
     document.getElementById("i_bairro").innerHTML="";document.getElementById("sug").innerHTML="";
     msg("Agendado! Aparece na lista em alguns segundos.",false);
     S.lista.push({id:"novo"+ts,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,zona:(S.bairros[norm(f.bairro)]||{}).zona,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1});
@@ -264,7 +273,7 @@ function enviar(){
 }
 function sairEdicao(){
   S.edit=null;var b=document.getElementById("b_enviar"),c=document.getElementById("b_cancel_ed");
-  ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
+  ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
   document.getElementById("f_tipo").dispatchEvent(new Event("change"));
   if(c)c.style.display="none";b.textContent=val("f_tipo")==="Vem buscar"?"Agendar retirada":"Agendar"}
 window.editar=function(id){
@@ -349,7 +358,10 @@ function lerEndereco(texto,bairrosConhecidos,ruas){
   if(r.rua){var mr=r.rua.match(/^(\D+?)\s+((?:rua|avenida|av\.?|travessa|alameda|estrada|rodovia|pra[çc]a|beco)\s[\s\S]*)$/i);if(mr&&!r.cliente){r.cliente=mr[1].replace(/^[ ,;|-]+|[ ,;|-]+$/g,"");r.rua=mr[2]}}
   if(r.rua)r.rua=tituloCase(r.rua.replace(/^(r\.?|av\.?)\s+/i,function(x,p){return p.toLowerCase().charAt(0)==="r"?"Rua ":"Avenida "}));
   if(r.rua&&!/^(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|rodovia|pra[çc]a|beco|via|vila|loteamento)(?![A-Za-zÀ-ú])/i.test(r.rua))r.rua="Rua "+r.rua;
-  if(r.rua&&!r.bairro){var kr=chaveRua(r.rua);(ruas||[]).some(function(x){if(x&&chaveRua(x[0])===kr&&x[1]){r.bairro=x[1];if(x[2]&&!r.cep)r.cep=x[2];return true}})}
+  if(r.rua&&ruas&&ruas.length){var kr=chaveRua(r.rua),ach=ruas.filter(function(x){return x&&chaveRua(x[0])===kr});
+    if(ach.length&&!r.bairro){var usu=ach.filter(function(x){return x[3]}),dist={};ach.forEach(function(x){if(x[1])dist[semAc(x[1])]=1});
+      var esc=usu.length?usu[0]:(Object.keys(dist).length===1?ach[0]:null);if(esc&&esc[1])r.bairro=esc[1]}
+    if(ach.length&&!r.cep&&r.bairro){var kb=semAc(r.bairro);for(var q=0;q<ach.length;q++){if(semAc(ach[q][1])===kb&&ach[q][2]){r.cep=ach[q][2];break}}}}
   if(r.bairro){var bb=r.bairro.trim(),ach=null;(bairrosConhecidos||[]).forEach(function(n){if(!ach&&norm(n)===norm(bb))ach=n});r.bairro=ach||tituloCase(bb)}
   if(r.cliente)r.cliente=tituloCase(r.cliente);
   Object.keys(r).forEach(function(k){if(!r[k])delete r[k]});
@@ -403,7 +415,7 @@ function atualizaLista(){
 
 function carregar(){
   return get("meta").then(function(m){return get("dias/"+((m&&m.ultimo)||iso(new Date())))}).then(function(snap){
-    S.snap=snap;S.erro="";juntaExtras();
+    S.snap=snap;S.erro="";juntaExtras();montaDl();
     if(!snap){if(!S.pronto)$.innerHTML='<p class="empty">O caixa ainda não enviou dados. Abra o programa do caixa uma vez no computador.</p>';return}
     if(!S.pronto)montarForm();
     atualizaLista();
@@ -416,6 +428,7 @@ function carregar(){
 }
 function ciclo(){carregar().then(function(){setTimeout(ciclo,6000)})}
 
+fetch("ruas_base.json").then(function(r){return r.json()}).then(function(j){S.base=(j||[]).map(function(r){return [r[0],r[1],r[2]||"",0]});montaDl()}).catch(function(){});
 if(!S.u||!S.t){$.innerHTML='<p class="empty">Este aparelho ainda não está conectado ao caixa. Abra o link completo que o gerente mandou (o que tem #u=... no final).</p>'}
 else fetch("bairros.json",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
   S.regioes=j.regioes||{};S.todos=j.bairros||[];

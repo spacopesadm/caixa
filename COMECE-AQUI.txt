@@ -160,3 +160,12 @@ VERSÃO 35 - LEITURA DE ENDEREÇO MAIS ESPERTA
 
 VERSÃO 36 - BAIRRO NÃO VIRA MAIS NOME DO CLIENTE
 - Quando a primeira linha da mensagem tem uma palavra só (ex.: "Azteca") ou começa como bairro (Jardim, Vila, Boa..., São...), ela vai para o campo Bairro, mesmo que o bairro ainda não esteja cadastrado. Duas ou mais palavras (ex.: "Joana Silva") continuam sendo o nome do cliente.
+
+VERSÃO 37 - BASE DE RUAS DE VALADARES, OUTRO NOME DA RUA E DUAS PÁGINAS NO COMPUTADOR
+- Base de ruas: 2.644 ruas (153 bairros) com CEP, vinda da sua planilha, já vem dentro do programa e da página do celular. Ao digitar a rua aparece a lista com o bairro ao lado; escolhendo, bairro e CEP vêm sozinhos. Ruas que existem em mais de um bairro (ex.: Afonso Pena) mostram a lista de bairros para você escolher.
+- Rua que não está na base: é só digitar e salvar. Ela fica cadastrada e passa a aparecer nas próximas vezes (as da loja aparecem primeiro).
+- Campo "Outro nome da rua (antigo/novo)": no computador e no celular. Cadastra os dois nomes para o mesmo bairro e CEP; qualquer um dos dois aparece nas sugestões.
+- A leitura da mensagem do WhatsApp usa toda essa base para achar bairro e CEP.
+- Computador, na aba Agendar: dois botões no topo, "Entregas e condicional" (entrega, condicional levar/buscar, troca, vem buscar) e "Lembretes e avisos" (lembrete, aviso, atendimento, mandar mensagem, ligar, cobrar).
+- Mandar mensagem / Ligar / Cobrar: guardam nome e telefone da cliente; na hora marcada o caixa avisa, e em Agendados o botão WhatsApp abre a conversa com a mensagem pronta (o texto dos detalhes, ou uma mensagem pronta de cobrança).
+- Celular (página de lembretes): mesmos tipos e campos.

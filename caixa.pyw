@@ -2408,7 +2408,8 @@ class App:
                     it = self.item_entrega(i, iid)
                 else:
                     it = agenda.criar(agenda.parse_data(i.get("data", "")), agenda.parse_hora(i.get("hora", "")), i.get("tipo", "Aviso"),
-                                      i.get("titulo", ""), i.get("detalhe", ""), int(i.get("antes", 0) or 0), id_=iid)
+                                      i.get("titulo", ""), i.get("detalhe", ""), int(i.get("antes", 0) or 0), id_=iid,
+                                      extra={"cliente": str(i.get("cliente") or "")[:80], "telefone": agenda.limpa_tel(i.get("telefone", ""))} if i.get("tipo") in agenda.TIPOS_CLIENTE else None)
                 it["mod"] = int(p.get("ts", 0)) or it["mod"]
                 self.agenda = agenda.mesclar(self.agenda, [it])
         except Exception as e:
@@ -2466,6 +2467,22 @@ class App:
                 "vendedores": self.lista_vendedores(),
                 "bairros_extra": [dict(e) for e in (self.cfg.get("bairros_extra") or []) if isinstance(e, dict) and e.get("bairro")],
                 "ruas": [[r["rua"], r.get("bairro", ""), r.get("cep", "")] for r in sorted(self.ruas_lista(), key=lambda r: (-int(r.get("n", 1)), r["rua"]))[:400]]}
+
+    def ruas_todas(self):
+        """Ruas da loja (já usadas/cadastradas, u=1) + base de Valadares (u=0), prontas para sugerir."""
+        if getattr(self, "_ruas_todas", None) is None or getattr(self, "_ruas_n", -1) != len(self.ruas_lista()):
+            base = []
+            try:
+                pasta = rede_local.pasta_pagina() if rede_local else os.path.join(os.path.dirname(os.path.abspath(__file__)), "lider")
+                base = load_json(os.path.join(pasta, "ruas_base.json"), [])
+            except Exception:
+                log("ruas_base: " + traceback.format_exc())
+            tudo = [{"rua": r["rua"], "bairro": r.get("bairro", ""), "cep": r.get("cep", ""), "u": 1, "n": int(r.get("n", 1))} for r in self.ruas_lista()]
+            tudo += [{"rua": x[0], "bairro": x[1], "cep": x[2] if len(x) > 2 else "", "u": 0, "n": 0} for x in base if isinstance(x, list) and len(x) >= 2]
+            for r in tudo:
+                r["_k"] = agenda.chave_bairro(r["rua"])
+            self._ruas_todas, self._ruas_n = tudo, len(self.ruas_lista())
+        return self._ruas_todas
 
     def ruas_lista(self):
         """Cadastro de ruas já usadas nas entregas (rua, bairro, CEP): sugere e preenche na próxima vez."""
@@ -2580,6 +2597,12 @@ class App:
                           extra={"cliente": pega("cliente"), "bairro": nome_b, "endereco": pega("endereco"), "numero": pega("numero")[:60], "complemento": pega("complemento")[:80], "referencia": pega("referencia"),
                                  "obs": pega("detalhe"), "cep": cep, "telefone": tel_fmt, "vendedor": pega("vendedor"),
                                  "janela": janela, "zona": b["zona"] if b else "", "tempo": b["tempo"] if b else ""})
+        try:
+            if pega("rua_alt"):                              # nome antigo/novo da mesma rua: vira outra entrada no cadastro (mesmo bairro e CEP)
+                self.aprender_rua(pega("rua_alt"), nome_b, cep)
+                self.aprender_rua(pega("endereco"), nome_b, cep)
+        except Exception:
+            log("rua_alt: " + traceback.format_exc())
         self.aprender_entrega(it)
         return it
 
@@ -2857,7 +2880,7 @@ class App:
         ENT = list(agenda.TIPOS_ENTREGA)
         V = {"tipo": tk.StringVar(value=ENT[0]), "data": tk.StringVar(), "hora": tk.StringVar(value="14:00"),
              "antes": tk.StringVar(value="15"), "titulo": tk.StringVar()}
-        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "num", "comp", "ref", "cep", "jan", "esp", "quem", "pago", "forma")}
+        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "num", "comp", "ref", "alt", "cep", "jan", "esp", "quem", "pago", "forma")}
         V["data"].set(agenda.data_br(today()))
         OUTRO = "Outro horário (digitar)"
         janelas = list(self.cfg.get("janelas_entrega") or []) + [agenda.QUALQUER, OUTRO]
@@ -2910,9 +2933,17 @@ class App:
         nb.add(tab_r, text="  Roteiro do dia  ")
         f = tk.Frame(tab_a, bg=BG)
         f.pack(fill="x", padx=16, pady=(14, 6))
-        tk.Label(f, text="Novo agendamento", font=(FONT, 12, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=6, sticky="w")
+        LEMB = list(agenda.LEMBRETES)
+        PAGINA_E = ENT + [agenda.BUSCAR]
+        pag = {"v": "e"}
+        sw = tk.Frame(f, bg=BG)
+        sw.grid(row=0, column=0, columnspan=6, sticky="w")
+        b_pe = Btn(sw, text="Entregas e condicional", font=(FONT, 10, "bold"), relief="flat", padx=14, pady=5, cursor="hand2", command=lambda: ir_pagina("e"))
+        b_pm = Btn(sw, text="Lembretes e avisos", font=(FONT, 10, "bold"), relief="flat", padx=14, pady=5, cursor="hand2", command=lambda: ir_pagina("m"))
+        b_pe.pack(side="left")
+        b_pm.pack(side="left", padx=(8, 0))
         tk.Label(f, text="O que é", font=(FONT, 9), bg=BG, fg=GREY).grid(row=1, column=0, sticky="w", pady=(8, 0))
-        cb_tipo = ttk.Combobox(f, textvariable=V["tipo"], values=agenda.TIPOS, width=24, state="readonly")
+        cb_tipo = ttk.Combobox(f, textvariable=V["tipo"], values=PAGINA_E, width=24, state="readonly")
         cb_tipo.grid(row=2, column=0, sticky="w")
 
         def lab(par, txt, r, c, span=1):
@@ -2946,13 +2977,17 @@ class App:
         ent_rua.grid(row=10, column=0, columnspan=2, sticky="we", padx=(0, 8))
         lab(fe, "Número * (ou s/n; pode incluir o condomínio)", 9, 2, 2)
         ttk.Entry(fe, textvariable=E["num"], width=34).grid(row=10, column=2, columnspan=2, sticky="w")
+        rinfo = tk.Label(fe, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=300)
+        rinfo.grid(row=11, column=2, columnspan=2, sticky="w")
         sug_r = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none")
         lab(fe, "Complemento (bloco, apartamento, casa...)", 12, 0, 2)
         ttk.Entry(fe, textvariable=E["comp"], width=44).grid(row=13, column=0, columnspan=2, sticky="we", padx=(0, 8))
         lab(fe, "CEP (opcional)", 12, 2)
         ttk.Entry(fe, textvariable=E["cep"], width=12).grid(row=13, column=2, sticky="w")
-        lab(fe, "Ponto de referência", 14, 0, 3)
-        ttk.Entry(fe, textvariable=E["ref"], width=70).grid(row=15, column=0, columnspan=4, sticky="we")
+        lab(fe, "Ponto de referência", 14, 0, 2)
+        ttk.Entry(fe, textvariable=E["ref"], width=44).grid(row=15, column=0, columnspan=2, sticky="we", padx=(0, 8))
+        lab(fe, "Outro nome da rua (antigo/novo, opcional)", 14, 2, 2)
+        ttk.Entry(fe, textvariable=E["alt"], width=34).grid(row=15, column=2, columnspan=2, sticky="w")
         lab(fe, "Observações", 16, 0, 3)
         obs = tk.Text(fe, height=2, width=70, font=(FONT, 10), wrap="word")
         obs.grid(row=17, column=0, columnspan=4, sticky="we")
@@ -2963,8 +2998,8 @@ class App:
         pinfo = tk.Label(pbar, text="Copiou a mensagem do cliente no WhatsApp? Clique ao lado e o endereço é separado sozinho.", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=560)
 
         def aplicar_texto(txt):
-            ruas_c = [[r["rua"], r.get("bairro", ""), r.get("cep", "")] for r in self.ruas_lista()]
-            conhecidos = [n for n, _b in self.todos_bairros()] + [x[1] for x in ruas_c if x[1]]
+            ruas_c = [[r["rua"], r["bairro"], r["cep"], r["u"]] for r in self.ruas_todas()]
+            conhecidos = [n for n, _b in self.todos_bairros()] + sorted({x[1] for x in ruas_c if x[1]})
             d = agenda.parse_endereco(txt, conhecidos, ruas_c)
             if not d:
                 pinfo.configure(text="Não achei endereço nesse texto. Preencha à mão.", fg=RED)
@@ -3013,36 +3048,41 @@ class App:
 
         def sugerir_rua(_e=None):
             t = agenda.chave_bairro(E["end"].get())
+            t = re.sub(r"^(rua|r|avenida|av|travessa|tv|alameda|estrada|rodovia|praca|beco)\.?\s+", "", t)
             b = agenda.chave_bairro(E["bairro"].get())
             ach = []
+            exata = False
             if len(t) >= 2:
-                for r in self.ruas_lista():
-                    k = agenda.chave_bairro(r["rua"])
+                for r in self.ruas_todas():
+                    k = re.sub(r"^(rua|r|avenida|av|travessa|tv|alameda|estrada|rodovia|praca|beco)\.?\s+", "", r["_k"])
                     if k == t:
-                        ach = []
-                        break
+                        exata = True
                     if k.startswith(t) or (" " + t) in (" " + k):
-                        ach.append((0 if b and agenda.chave_bairro(r.get("bairro", "")) == b else 1, -int(r.get("n", 1)), r))
-            ach = [x[2] for x in sorted(ach, key=lambda x: (x[0], x[1]))[:6]]
+                        ach.append((0 if b and agenda.chave_bairro(r["bairro"]) == b else 1, 0 if r["u"] else 1, -r["n"], r["_k"], r))
+            ach = [x[4] for x in sorted(ach, key=lambda x: x[:4])[:8]]
             sug_r.delete(0, "end")
             sug_r._itens = ach
-            if ach:
+            if ach and not (exata and len(ach) == 1):
                 for r in ach:
-                    sug_r.insert("end", r["rua"] + ("  ·  " + r["bairro"] if r.get("bairro") else ""))
+                    sug_r.insert("end", r["rua"] + ("  ·  " + r["bairro"] if r["bairro"] else ""))
                 sug_r.configure(height=len(ach))
                 sug_r.grid(row=11, column=0, columnspan=2, sticky="we")
             else:
                 sug_r.grid_remove()
+            if len(t) >= 3 and not ach:
+                rinfo.configure(text="Rua fora da lista: ao salvar ela fica cadastrada para as próximas vezes.", fg=GREY)
+            else:
+                rinfo.configure(text="")
 
         def escolher_rua(_e=None):
             sel = sug_r.curselection()
             if sel:
                 r = sug_r._itens[sel[0]]
                 E["end"].set(r["rua"])
-                if r.get("bairro") and not E["bairro"].get().strip():
+                if r.get("bairro") and (not E["bairro"].get().strip() or r["u"] == 0):
                     E["bairro"].set(r["bairro"])
                     sugerir()
-                if r.get("cep") and not E["cep"].get().strip():
+                if r.get("cep"):
                     E["cep"].set(r["cep"])
                 sug_r.grid_remove()
         ent_rua.bind("<KeyRelease>", sugerir_rua)
@@ -3075,11 +3115,19 @@ class App:
         ttk.Entry(fg, textvariable=V["data"], width=14).grid(row=1, column=0, sticky="w", padx=(0, 8))
         ttk.Entry(fg, textvariable=V["hora"], width=7).grid(row=1, column=1, sticky="w", padx=(0, 8))
         ttk.Combobox(fg, textvariable=V["antes"], values=[str(x) for x in agenda.ANTES], width=6, state="readonly").grid(row=1, column=2, sticky="w")
-        lab(fg, "Título (ex.: Ligar para a Maria)", 2, 0, 3)
-        ttk.Entry(fg, textvariable=V["titulo"], width=70).grid(row=3, column=0, columnspan=3, sticky="we")
-        lab(fg, "Detalhes (o que explicar, telefone...)", 4, 0, 3)
+        fc = tk.Frame(fg, bg=BG)                                       # só para mandar mensagem / ligar / cobrar
+        lab(fc, "Nome da cliente", 0, 0)
+        ttk.Entry(fc, textvariable=E["cliente"], width=34).grid(row=1, column=0, sticky="w", padx=(0, 8))
+        lab(fc, "Telefone (DDD + número)", 0, 1)
+        ttk.Entry(fc, textvariable=E["tel"], width=22).grid(row=1, column=1, sticky="w")
+        lab(fg, "Título (ex.: Ligar para a Maria)", 4, 0, 3)
+        ttk.Entry(fg, textvariable=V["titulo"], width=70).grid(row=5, column=0, columnspan=3, sticky="we")
+        ldet = tk.Label(fg, text="Detalhes (o que explicar, telefone...)", font=(FONT, 9), bg=BG, fg=GREY)
+        ldet.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
         det = tk.Text(fg, height=4, width=70, font=(FONT, 10), wrap="word")
-        det.grid(row=5, column=0, columnspan=3, sticky="we")
+        det.grid(row=7, column=0, columnspan=3, sticky="we")
+        dica = tk.Label(fg, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=620)
+        dica.grid(row=8, column=0, columnspan=3, sticky="w")
 
         bar = tk.Frame(f, bg=BG)
         bar.grid(row=4, column=0, columnspan=6, sticky="w", pady=(8, 0))
@@ -3089,14 +3137,35 @@ class App:
         def mostrar_form(_e=None):
             for fr in (fe, fb, fg):
                 fr.grid_remove()
-            if V["tipo"].get() == agenda.BUSCAR:
+            t = V["tipo"].get()
+            if t == agenda.BUSCAR:
                 fb.grid(row=3, column=0, columnspan=6, sticky="w")
-            elif V["tipo"].get() in ENT:
+            elif t in ENT:
                 fe.grid(row=3, column=0, columnspan=6, sticky="w")
             else:
                 fg.grid(row=3, column=0, columnspan=6, sticky="w")
+                if t in agenda.TIPOS_CLIENTE:
+                    fc.grid(row=2, column=0, columnspan=3, sticky="w")
+                else:
+                    fc.grid_remove()
+                ldet.configure(text="Mensagem para enviar (aparece pronta no WhatsApp)" if t == "Mandar mensagem" else "Detalhes (o que explicar, telefone...)")
+                dica.configure(text={"Mandar mensagem": "Na hora marcada o caixa avisa; em Agendados, o botão WhatsApp abre a conversa com este texto pronto.",
+                                     "Ligar": "Na hora marcada o caixa avisa para ligar para a cliente.",
+                                     "Cobrar": "Na hora marcada o caixa avisa; o botão WhatsApp em Agendados traz uma mensagem de lembrete de pagamento.",
+                                     "Atendimento": "Compromisso com horário (a cliente vem à loja, visita etc.).",
+                                     "Aviso": "Aviso simples para a equipe na hora marcada.",
+                                     "Lembrete": "Lembrete para quem está no caixa na hora marcada."}.get(t, ""))
             msg.configure(text="")
         cb_tipo.bind("<<ComboboxSelected>>", mostrar_form)
+
+        def ir_pagina(p, tipo=None):
+            pag["v"] = p
+            vals = PAGINA_E if p == "e" else LEMB
+            cb_tipo.configure(values=vals)
+            V["tipo"].set(tipo if tipo in vals else vals[0])
+            b_pe.configure(bg=ROXO if p == "e" else "#E5E7EB", fg="#FFFFFF" if p == "e" else INK, activebackground=ROXO if p == "e" else "#D1D5DB")
+            b_pm.configure(bg=ROXO if p == "m" else "#E5E7EB", fg="#FFFFFF" if p == "m" else INK, activebackground=ROXO if p == "m" else "#D1D5DB")
+            mostrar_form()
 
         def jan_mudou(_e=None):
             esp = E["jan"].get() == OUTRO
@@ -3315,7 +3384,7 @@ class App:
 
         def limpar_form():
             edit["id"] = None
-            V["tipo"].set(ENT[0])
+            V["tipo"].set(cb_tipo.cget("values")[0] if False else (PAGINA_E[0] if pag["v"] == "e" else LEMB[0]))
             V["data"].set(agenda.data_br(today()))
             V["hora"].set("14:00")
             V["antes"].set("15")
@@ -3361,7 +3430,7 @@ class App:
                     if E["end"].get().strip() and not E["num"].get().strip():
                         raise ValueError("Preencha o número da casa (ou s/n se não tiver).")
                     pedido = {"tipo": V["tipo"].get(), "vendedor": E["vendedor"].get(), "cliente": E["cliente"].get(), "telefone": E["tel"].get(),
-                              "bairro": E["bairro"].get(), "endereco": E["end"].get(), "numero": E["num"].get(), "complemento": E["comp"].get(), "referencia": E["ref"].get(), "cep": E["cep"].get(),
+                              "bairro": E["bairro"].get(), "endereco": E["end"].get(), "numero": E["num"].get(), "complemento": E["comp"].get(), "rua_alt": E["alt"].get(), "referencia": E["ref"].get(), "cep": E["cep"].get(),
                               "data": V["data"].get(), "janela": jan, "detalhe": obs.get("1.0", "end").strip()}
                     try:
                         novo = self.item_entrega(pedido, edit["id"])
@@ -3379,7 +3448,19 @@ class App:
                 else:
                     d = agenda.parse_data(V["data"].get())
                     h = agenda.parse_hora(V["hora"].get())
-                    novo = agenda.criar(d, h, V["tipo"].get(), V["titulo"].get(), det.get("1.0", "end"), int(V["antes"].get() or 0), id_=edit["id"])
+                    tp = V["tipo"].get()
+                    extra = None
+                    titulo = V["titulo"].get().strip()
+                    if tp in agenda.TIPOS_CLIENTE:
+                        tel = agenda.limpa_tel(E["tel"].get())
+                        if tel and not (10 <= len(tel) <= 11):
+                            raise ValueError("Telefone inválido: use DDD + número (10 ou 11 números) ou deixe vazio.")
+                        if tp == "Mandar mensagem" and not tel:
+                            raise ValueError("Para mandar mensagem, preencha o telefone da cliente.")
+                        extra = {"cliente": E["cliente"].get().strip(), "telefone": ("(%s) %s-%s" % (tel[:2], tel[2:-4], tel[-4:])) if tel else ""}
+                        if not titulo and extra["cliente"]:
+                            titulo = "%s - %s" % (tp, extra["cliente"])
+                    novo = agenda.criar(d, h, tp, titulo, det.get("1.0", "end"), int(V["antes"].get() or 0), id_=edit["id"], extra=extra)
             except ValueError as ex:
                 msg.configure(text=str(ex), fg=RED)
                 return
@@ -3450,7 +3531,10 @@ class App:
                 V["hora"].set(it["hora"])
                 V["antes"].set(str(it.get("antes", 0)))
                 V["titulo"].set(it["titulo"])
+                E["cliente"].set(it.get("cliente", ""))
+                E["tel"].set(it.get("telefone", ""))
                 det.insert("1.0", it.get("detalhe", ""))
+            ir_pagina("e" if (it["tipo"] in PAGINA_E) else "m", it["tipo"])
             btn_add.configure(text="Salvar alteração")
             mostrar_form()
             nb.select(tab_a)
@@ -3510,7 +3594,7 @@ class App:
         Btn(br, text="Imprimir roteiro do dia", command=imprimir_dia, bg=BLUE, fg="#FFFFFF", relief="flat", font=(FONT, 10, "bold"), padx=14, pady=5, cursor="hand2").pack(side="left")
         Btn(br, text="Copiar para o WhatsApp", command=copiar_roteiro, relief="flat", font=(FONT, 10), padx=12, pady=5, cursor="hand2").pack(side="left", padx=8)
         recarregar()
-        mostrar_form()
+        ir_pagina("e")
         tema.polir(w)
 
     def open_hoje(self):
