@@ -1752,6 +1752,16 @@ class App:
         except Exception:
             return None
 
+    @staticmethod
+    def lunch_of(e, wd):
+        """Almoço do funcionário no dia: (saída, volta) em minutos, ou None."""
+        v = (e.get("almoco") or {}).get(str(wd))
+        try:
+            ini = hm_to_min(v[0])
+            return ini, ini + int(v[1])
+        except Exception:
+            return None
+
     def current_emp(self):
         """Quem está no caixa agora: o escolhido à mão ou quem está no turno."""
         emps = self.funcionarios()
@@ -1766,9 +1776,13 @@ class App:
         m = d.hour * 60 + d.minute
         shifts = [(e, self.shift_of(e, d.weekday())) for e in emps]
         shifts = [(e, sh) for e, sh in shifts if sh]
-        for e, (a, b) in shifts:
-            if a <= m < b:
+        on = [e for e, (a, b) in shifts if a <= m < b]
+        for e in on:
+            al = self.lunch_of(e, d.weekday())
+            if not (al and al[0] <= m < al[1]):
                 return e
+        if on:
+            return on[0]
         if shifts:
             past = [(b, e) for e, (a, b) in shifts if b <= m]
             if past:
@@ -2640,9 +2654,15 @@ class App:
         """Imprime o endereço da entrega na impressora térmica (Epson TM-T20x)."""
         try:
             import impressao
-            cupom = impressao.montar_retirada(it, self.cfg.get("impressora_colunas", 48)) if it.get("tipo") == agenda.BUSCAR else impressao.montar_endereco(it, self.cfg.get("impressora_colunas", 48))
-            alvo = impressao.enviar(self.cfg.get("impressora", ""), cupom, "Entrega")
-            self.show("Impressão", "Endereço enviado para %s." % alvo, "joy", 3500, True)
+            col = self.cfg.get("impressora_colunas", 48)
+            if it.get("tipo") in agenda.LEMBRETES:
+                cupom, rot, ok = impressao.montar_lembrete(it, col), "Lembrete", "Lembrete"
+            elif it.get("tipo") == agenda.BUSCAR:
+                cupom, rot, ok = impressao.montar_retirada(it, col), "Entrega", "Endereço"
+            else:
+                cupom, rot, ok = impressao.montar_endereco(it, col), "Entrega", "Endereço"
+            alvo = impressao.enviar(self.cfg.get("impressora", ""), cupom, rot)
+            self.show("Impressão", "%s enviado para %s." % (ok, alvo), "joy", 3500, True)
         except Exception as e:
             from tkinter import messagebox
             messagebox.showerror("Não consegui imprimir", str(e))
@@ -2695,6 +2715,17 @@ class App:
             import impressao
             alvo = impressao.enviar(self.cfg.get("impressora", ""), impressao.montar_roteiro(agenda.roteiro_texto(self.agenda, iso), self.cfg.get("impressora_colunas", 48)), "Roteiro")
             self.show("Impressão", "Roteiro enviado para %s." % alvo, "joy", 3500, True)
+        except Exception as e:
+            from tkinter import messagebox
+            messagebox.showerror("Não consegui imprimir", str(e))
+
+    def ag_imprimir_lembretes_dia(self, iso):
+        itens = sorted([x for x in self.agenda if x.get("tipo") in agenda.LEMBRETES and not x.get("apagado") and x.get("data") == iso],
+                       key=lambda x: x.get("hora", ""))
+        try:
+            import impressao
+            alvo = impressao.enviar(self.cfg.get("impressora", ""), impressao.montar_lembretes_dia(itens, iso, self.cfg.get("impressora_colunas", 48)), "Lembretes")
+            self.show("Impressão", "%d lembrete(s) enviados para %s." % (len(itens), alvo), "joy", 3500, True)
         except Exception as e:
             from tkinter import messagebox
             messagebox.showerror("Não consegui imprimir", str(e))
@@ -3568,7 +3599,7 @@ class App:
             it = selecionado()
             if not it:
                 msgl.configure(text="Escolha um item da lista para imprimir.", fg=RED)
-            elif not it.get("endereco") and it.get("tipo") != agenda.BUSCAR:
+            elif it.get("tipo") not in agenda.LEMBRETES and not it.get("endereco") and it.get("tipo") != agenda.BUSCAR:
                 msgl.configure(text="Esse item não tem endereço. Dê 2 cliques nele, preencha o endereço e salve.", fg=RED)
             else:
                 msgl.configure(text="")
@@ -3592,6 +3623,7 @@ class App:
         br = tk.Frame(tab_r, bg=BG)
         br.pack(fill="x", padx=16, pady=(0, 10))
         Btn(br, text="Imprimir roteiro do dia", command=imprimir_dia, bg=BLUE, fg="#FFFFFF", relief="flat", font=(FONT, 10, "bold"), padx=14, pady=5, cursor="hand2").pack(side="left")
+        Btn(br, text="Imprimir lembretes do dia", command=lambda: self.ag_imprimir_lembretes_dia(rd_dia()), relief="flat", font=(FONT, 10, "bold"), padx=12, pady=5, cursor="hand2").pack(side="left", padx=8)
         Btn(br, text="Copiar para o WhatsApp", command=copiar_roteiro, relief="flat", font=(FONT, 10), padx=12, pady=5, cursor="hand2").pack(side="left", padx=8)
         recarregar()
         ir_pagina("e")
@@ -3703,6 +3735,13 @@ class App:
             if sh and m == sh[0] and self.once("turno-" + e["id"]):
                 self.pedir_funcionario("Começou o turno de %s. Quem está no caixa?" % e["nome"].split()[0])
                 return
+            al = self.lunch_of(e, d.weekday())
+            if sh and al:
+                pn = e["nome"].split()[0]
+                if m == al[0] and self.once("alm-" + e["id"]):
+                    self.notify("Almoço de %s" % pn, "%s saiu para o almoço. Volta às %s" % (pn, "%02d:%02d" % divmod(al[1], 60)), "banner", 7000)
+                elif m == al[1] and self.once("alv-" + e["id"]):
+                    self.notify("%s voltou" % pn, "Fim do almoço de %s" % pn, "banner", 7000)
 
     # ---- pausa "cliente na frente"
     def set_hold(self, on):

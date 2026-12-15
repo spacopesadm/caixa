@@ -133,6 +133,62 @@ def montar_roteiro(texto, colunas=48):
     return t.fim()
 
 
+def _data_br(iso):
+    try:
+        return dt.datetime.strptime(iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    except Exception:
+        return iso or ""
+
+
+def montar_lembrete(it, colunas=48):
+    """Cupom de um lembrete/aviso/ligar/mandar mensagem/cobrar."""
+    t = Ticket(colunas)
+    t.texto("SPAÇO PÉS", negrito=True, grande=True, centro=True)
+    t.texto(str(it.get("tipo", "Lembrete")).upper(), negrito=True, grande=True, centro=True)
+    t.linha()
+    t.texto("%s às %s" % (_data_br(it.get("data", "")), it.get("hora", "")), negrito=True)
+    t.texto(it.get("titulo", ""), grande=True)
+    if it.get("cliente"):
+        t.texto("CLIENTE", negrito=True)
+        t.texto(it["cliente"], grande=True)
+    if it.get("telefone"):
+        t.texto("Telefone: %s" % it["telefone"], negrito=True)
+    if it.get("detalhe"):
+        t.linha()
+        t.texto(it["detalhe"])
+    t.linha()
+    t.texto("[ ] feito", negrito=True)
+    t.texto("Impresso em %s" % dt.datetime.now().strftime("%d/%m %H:%M"), centro=True)
+    return t.fim()
+
+
+def montar_lembretes_dia(itens, iso, colunas=48):
+    """Lista de todos os lembretes do dia, com caixinha para marcar."""
+    t = Ticket(colunas)
+    t.texto("LEMBRETES", negrito=True, grande=True, centro=True)
+    t.texto(_data_br(iso), negrito=True, centro=True)
+    t.linha()
+    if not itens:
+        t.texto("Nenhum lembrete para este dia.")
+    for it in itens:
+        marca = "[X]" if it.get("feito") else "[ ]"
+        t.texto("%s %s  %s" % (marca, it.get("hora", ""), it.get("titulo", "")), negrito=True)
+        extra = []
+        if it.get("tipo"):
+            extra.append(str(it["tipo"]))
+        if it.get("cliente"):
+            extra.append(str(it["cliente"]))
+        if it.get("telefone"):
+            extra.append(str(it["telefone"]))
+        if extra:
+            t.texto("    " + " - ".join(extra))
+        if it.get("detalhe"):
+            t.texto("    " + str(it["detalhe"]))
+        t.linha()
+    t.texto("Impresso em %s" % dt.datetime.now().strftime("%d/%m %H:%M"), centro=True)
+    return t.fim()
+
+
 def montar_teste(colunas=48):
     t = Ticket(colunas)
     t.texto("TESTE DE IMPRESSÃO", negrito=True, grande=True, centro=True)

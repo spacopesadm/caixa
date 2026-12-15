@@ -169,3 +169,10 @@ VERSÃO 37 - BASE DE RUAS DE VALADARES, OUTRO NOME DA RUA E DUAS PÁGINAS NO COM
 - Computador, na aba Agendar: dois botões no topo, "Entregas e condicional" (entrega, condicional levar/buscar, troca, vem buscar) e "Lembretes e avisos" (lembrete, aviso, atendimento, mandar mensagem, ligar, cobrar).
 - Mandar mensagem / Ligar / Cobrar: guardam nome e telefone da cliente; na hora marcada o caixa avisa, e em Agendados o botão WhatsApp abre a conversa com a mensagem pronta (o texto dos detalhes, ou uma mensagem pronta de cobrança).
 - Celular (página de lembretes): mesmos tipos e campos.
+
+VERSÃO 38
+- Almoço por funcionário (aba Equipe): para cada dia, Entrada, Saída, hora que sai para o almoço e duração (ex.: Gabriele 09:00 às 19:00, almoço 10:30 por 01:30, volta 12:00). Mostra a hora da volta. Dia de 6 horas ou mais exige almoço. Turnos antigos receberam sugestão 12:00 por 01:00: confira.
+- O app avisa quando cada funcionário sai e volta do almoço, e não escolhe quem está almoçando como "quem está no caixa" se outro estiver no turno.
+- Horários da loja: colunas renomeadas (Abre, Sai p/ almoço, Volta do almoço, Fecha), mostra a duração e todo dia aberto (e data especial) precisa ter almoço.
+- Configurações agrupadas: Horários e equipe | Avisos e frases | Pontos e penalidades | Loja e conexão | Entregas e vendedores | Aparência e geral.
+- Imprimir lembretes: botão Imprimir na lista funciona para lembrete, aviso, ligar, mandar mensagem e cobrar; novo botão "Imprimir lembretes do dia" na aba Roteiro.

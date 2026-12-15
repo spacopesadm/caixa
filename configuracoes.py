@@ -56,6 +56,28 @@ def _num(nome, valor, lo, hi):
     return v
 
 
+def _dur(nome, texto):
+    """Duração do almoço em minutos: aceita 1:30, 01:30, 1h30, 1h, 90 (minutos) ou 2 (horas)."""
+    t = str(texto).strip().lower().replace(" ", "")
+    if not t:
+        raise ValueError("%s: informe a duração do almoço (ex.: 01:00 ou 01:30)." % nome)
+    m = re.match(r"^(\d{1,2})(?::|h)(\d{0,2})(?:min)?$", t)
+    if m:
+        v = int(m.group(1)) * 60 + int(m.group(2) or 0)
+    elif re.match(r"^\d{1,3}(min)?$", t):
+        n = int(re.match(r"\d+", t).group())
+        v = n * 60 if (n < 10 and "min" not in t) else n
+    else:
+        raise ValueError("%s: duração inválida. Use por exemplo 01:30 ou 1h30." % nome)
+    if not 10 <= v <= 240:
+        raise ValueError("%s: o almoço precisa ter entre 10 minutos e 4 horas." % nome)
+    return v
+
+
+def _fmt(mn):
+    return "%02d:%02d" % divmod(int(mn), 60)
+
+
 def _turno(nome, texto):
     """Lê '09:00-13:00' (ou '9-13'). Vazio = folga. Devolve [início, fim] ou None."""
     t = str(texto).strip()
@@ -141,9 +163,20 @@ def abrir(app):
     nb.pack(side="top", fill="both", expand=True, pady=(0, 6))
     V = {}
 
-    def tab(titulo):
-        """Aba com rolagem: se o conteúdo for maior que a janela, aparece a barra de rolagem."""
-        ext = ttk.Frame(nb)
+    grupos = {}
+
+    def tab(titulo, grupo=None):
+        """Aba com rolagem. Com 'grupo', a aba vira uma sub-aba dentro de um grupo (menos abas na janela)."""
+        pai = nb
+        if grupo:
+            if grupo not in grupos:
+                gf = ttk.Frame(nb)
+                sn = ttk.Notebook(gf)
+                sn.pack(fill="both", expand=True, pady=(6, 0))
+                nb.add(gf, text=grupo)
+                grupos[grupo] = sn
+            pai = grupos[grupo]
+        ext = ttk.Frame(pai)
         cv = tk.Canvas(ext, highlightthickness=0, bg=ttk.Style(w).lookup("TFrame", "background") or "#F5F6F8", height=200)
         sb = ttk.Scrollbar(ext, orient="vertical", command=cv.yview)
         f = ttk.Frame(cv, padding=16)
@@ -156,10 +189,10 @@ def abrir(app):
         cv.bind("<Configure>", lambda e: cv.itemconfigure(jan, width=e.width))
 
         def roda(e):
-            if str(nb.select()) == str(ext) and cv.bbox("all") and cv.bbox("all")[3] > cv.winfo_height():
+            if ext.winfo_ismapped() and cv.bbox("all") and cv.bbox("all")[3] > cv.winfo_height():
                 cv.yview_scroll(-1 * (e.delta // 120) if e.delta else (1 if e.num == 5 else -1), "units")
         w.bind_all("<MouseWheel>", roda, add="+")
-        nb.add(ext, text=titulo)
+        pai.add(ext, text=titulo)
         return f
 
     def spin(parent, r, texto, chave, valor, lo, hi, dica=""):
@@ -179,7 +212,7 @@ def abrir(app):
         ttk.Checkbutton(parent, text=texto, variable=V[chave]).grid(row=r, column=0, columnspan=3, sticky="w", pady=4)
 
     # ---------------- Avisos
-    t1 = tab("Avisos")
+    t1 = tab("Avisos", "Avisos e frases")
     ttk.Label(t1, text="Com que frequência os avisos aparecem", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
     spin(t1, 1, "Aviso aleatório a cada, no mínimo", "min", cfg["aviso_aleatorio_min_minutos"], 1, 240, "minutos")
     spin(t1, 2, "Aviso aleatório a cada, no máximo", "max", cfg["aviso_aleatorio_max_minutos"], 1, 240, "minutos (o app sorteia entre os dois)")
@@ -197,11 +230,11 @@ def abrir(app):
     marca(t1, 13, "Tocar sons junto com os avisos", "som", cfg.get("som", True))
 
     # ---------------- Horários por dia da semana
-    t2 = tab("Horários")
+    t2 = tab("Horários", "Horários e equipe")
     ttk.Label(t2, text="Horário de cada dia da semana (formato HH:MM)", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=8, sticky="w")
     ttk.Label(t2, text="Dias sem a opção Aberto ficam em silêncio e sem relatório (por exemplo, domingo).",
               foreground=GREY).grid(row=1, column=0, columnspan=8, sticky="w", pady=(0, 8))
-    for c, tx in enumerate(["Dia", "Aberto", "Ao chegar: início", "Ao chegar: fim", "Tarde: início", "Tarde: fim", "Horas do caixa"]):
+    for c, tx in enumerate(["Dia", "Aberto", "Abre", "Sai p/ almoço", "Volta do almoço", "Fecha", "Horas do caixa", "Almoço"]):
         ttk.Label(t2, text=tx, foreground=GREY, font=(FONT, 9, "bold")).grid(row=2, column=c, sticky="w", padx=4)
     dias_cfg = cfg.get("dias_semana") or {}
     for i in range(7):
@@ -215,23 +248,37 @@ def abrir(app):
             ttk.Entry(t2, textvariable=V["d%d_%s" % (i, k)], width=wd).grid(row=3 + i, column=c, sticky="w", padx=4)
         V["d%d_h" % i] = tk.StringVar(value=", ".join(str(h) for h in (d.get("horas") or [13, 14, 15, 16, 17, 18])))
         ttk.Entry(t2, textvariable=V["d%d_h" % i], width=22).grid(row=3 + i, column=6, sticky="w", padx=4)
+        V["d%d_dur" % i] = tk.StringVar(value="")
+        ttk.Label(t2, textvariable=V["d%d_dur" % i], foreground=GREY).grid(row=3 + i, column=7, sticky="w", padx=4)
+
+        def _atualiza_dur(*_a, i=i):
+            try:
+                v = _min(_hm("x", V["d%d_p0" % i].get())) - _min(_hm("x", V["d%d_a1" % i].get()))
+                V["d%d_dur" % i].set(_fmt(v) if v > 0 else "?")
+            except Exception:
+                V["d%d_dur" % i].set("?")
+        for k_ in ("a1", "p0"):
+            V["d%d_%s" % (i, k_)].trace_add("write", _atualiza_dur)
+        _atualiza_dur()
 
     def copiar_segunda():
         for i in range(1, 7):
             for k in ("on", "a0", "a1", "p0", "p1", "h"):
                 V["d%d_%s" % (i, k)].set(V["d0_%s" % k].get())
     ttk.Button(t2, text="Copiar a segunda para todos os dias", command=copiar_segunda).grid(row=11, column=0, columnspan=4, sticky="w", pady=(12, 0), padx=4)
+    ttk.Label(t2, text="Todo dia aberto precisa ter horário de almoço (saída e volta). O almoço de cada funcionário fica na aba Equipe.",
+              foreground=GREY, wraplength=760, justify="left").grid(row=13, column=0, columnspan=8, sticky="w", pady=(6, 0), padx=4)
     ttk.Label(t2, text="Horas do caixa: deixe VAZIO para conferir a cada hora cheia da tarde automaticamente. Para escolher, separe por vírgula (ex.: 13, 14, 15).\n"
-                       "Sábado curto: Tarde 13:00 a 17:00 e horas vazias. Campanhas e datas específicas: aba Datas especiais.",
+                       "Sábado curto: Volta 13:00, Fecha 17:00 e horas vazias. Campanhas e datas específicas: aba Datas especiais.",
               foreground=GREY, wraplength=760, justify="left").grid(row=12, column=0, columnspan=8, sticky="w", pady=(10, 0), padx=4)
 
     # ---------------- Datas especiais (campanhas, feriados, sábado diferente)
-    tx = tab("Datas")
+    tx = tab("Datas", "Horários e equipe")
     ttk.Label(tx, text="Horários diferentes em datas específicas (Black Friday, Natal, feriado...)", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=9, sticky="w")
     ttk.Label(tx, text="Vale no lugar do horário do dia da semana. Datas no formato DD/MM/AAAA. Para um dia só, deixe 'Até' vazio. "
                        "Horas do caixa vazias = a cada hora cheia da tarde. Para só o dia de hoje, use o botão Horário de hoje.",
               foreground=GREY, wraplength=800, justify="left").grid(row=1, column=0, columnspan=9, sticky="w", pady=(0, 8))
-    for ci, tx_ in enumerate(["Nome", "De", "Até", "Aberto", "Chegada: início", "fim", "Tarde: início", "fim", "Horas (opcional)"]):
+    for ci, tx_ in enumerate(["Nome", "De", "Até", "Aberto", "Abre", "Sai p/ almoço", "Volta do almoço", "Fecha", "Horas (opcional)"]):
         ttk.Label(tx, text=tx_, foreground=GREY, font=(FONT, 9, "bold")).grid(row=2, column=ci, sticky="w", padx=3)
     exs = [x for x in cfg.get("excecoes", []) if not str(x.get("id", "")).startswith("hoje-")]
     hoje_ex = [x for x in cfg.get("excecoes", []) if str(x.get("id", "")).startswith("hoje-")]
@@ -260,31 +307,84 @@ def abrir(app):
     ttk.Label(tx, text="Linhas sem nome e sem data são ignoradas. Datas passadas podem ser apagadas.", foreground=GREY).grid(row=3 + MAX_EXC, column=0, columnspan=9, sticky="w", pady=(8, 0))
 
     # ---------------- Funcionários
-    tf = tab("Equipe")
-    ttk.Label(tf, text="Funcionários do caixa e o turno de cada um", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=9, sticky="w")
-    ttk.Label(tf, text="Em cada dia escreva o turno no formato 09:00-13:00. Deixe vazio para folga. Cada funcionário tem os próprios "
-                       "pontos, sequência e meta da semana. O app sabe quem está no caixa pelo horário.",
-              foreground=GREY, wraplength=780, justify="left").grid(row=1, column=0, columnspan=9, sticky="w", pady=(0, 8))
-    ttk.Label(tf, text="Nome", foreground=GREY, font=(FONT, 9, "bold")).grid(row=2, column=0, sticky="w", padx=3)
-    for i in range(7):
-        ttk.Label(tf, text=DIAS_NOMES[i], foreground=GREY, font=(FONT, 9, "bold")).grid(row=2, column=1 + i, sticky="w", padx=3)
+    tf = tab("Equipe", "Horários e equipe")
+    ttk.Label(tf, text="Funcionários do caixa, turno e almoço de cada um", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=6, sticky="w")
+    ttk.Label(tf, text="Escreva o nome e clique em Editar turnos. Para cada dia: Entrada, Saída, hora que sai para o almoço e quanto tempo dura. "
+                       "Dia sem Entrada e Saída é folga. Exemplo: Gabriele 09:00 às 19:00, almoço 10:30 com duração 01:30 (volta 12:00).",
+              foreground=GREY, wraplength=780, justify="left").grid(row=1, column=0, columnspan=6, sticky="w", pady=(0, 8))
     emps = cfg.get("funcionarios", [])
     emp_ids = []
+    V["f_sel"] = tk.IntVar(value=0)
+    quadros = []
+    ttk.Label(tf, text="Nome", foreground=GREY, font=(FONT, 9, "bold")).grid(row=2, column=0, sticky="w", padx=3)
+
+    def mostrar_emp():
+        for k, q in enumerate(quadros):
+            if k == V["f_sel"].get():
+                q.grid()
+            else:
+                q.grid_remove()
     for r in range(MAX_FUNC):
         e = emps[r] if r < len(emps) else {}
         emp_ids.append(e.get("id") or "")
         V["f%d_nome" % r] = tk.StringVar(value=e.get("nome", ""))
-        ttk.Entry(tf, textvariable=V["f%d_nome" % r], width=16).grid(row=3 + r, column=0, sticky="w", padx=3, pady=3)
+        ttk.Entry(tf, textvariable=V["f%d_nome" % r], width=22).grid(row=3 + r, column=0, sticky="w", padx=3, pady=3)
+        ttk.Radiobutton(tf, text="Editar turnos", value=r, variable=V["f_sel"], command=mostrar_emp).grid(row=3 + r, column=1, sticky="w", padx=8)
+        q = ttk.Frame(tf)
+        q.grid(row=4 + MAX_FUNC, column=0, columnspan=6, sticky="w", pady=(10, 0))
+        quadros.append(q)
+        ttk.Label(q, text="Turnos de quem está na linha %d" % (r + 1), font=(FONT, 10, "bold")).grid(row=0, column=0, columnspan=6, sticky="w", pady=(0, 4))
+        for c, tx_ in enumerate(["Dia", "Entrada", "Sai p/ almoço", "Duração", "Saída", "Volta"]):
+            ttk.Label(q, text=tx_, foreground=GREY, font=(FONT, 9, "bold")).grid(row=1, column=c, sticky="w", padx=4)
         for i in range(7):
             sh_ = (e.get("dias") or {}).get(str(i))
-            V["f%d_d%d" % (r, i)] = tk.StringVar(value=("%s-%s" % (sh_[0], sh_[1])) if sh_ else "")
-            ttk.Entry(tf, textvariable=V["f%d_d%d" % (r, i)], width=11).grid(row=3 + r, column=1 + i, sticky="w", padx=3, pady=3)
-    ttk.Label(tf, text="Sem nenhum funcionário cadastrado, o app funciona como antes, com um placar único.\n"
+            al_ = (e.get("almoco") or {}).get(str(i))
+            ent, sai, ai, du = "", "", "", ""
+            if sh_:
+                ent, sai = sh_[0], sh_[1]
+                if al_:
+                    ai, du = al_[0], _fmt(al_[1])
+                else:  # turno antigo sem almoço: sugere 12:00 por 1h se couber, o dono confere
+                    try:
+                        if _min(sai) - _min(ent) >= 360:
+                            ai, du = "12:00", "01:00"
+                    except Exception:
+                        pass
+            for c, (k, val, wd) in enumerate([("in", ent, 7), ("al", ai, 8), ("du", du, 7), ("out", sai, 7)], start=1):
+                V["f%d_d%d_%s" % (r, i, k)] = tk.StringVar(value=val)
+            ttk.Label(q, text=DIAS_NOMES[i], font=(FONT, 10, "bold")).grid(row=2 + i, column=0, sticky="w", padx=4, pady=2)
+            for c, k in enumerate(("in", "al", "du", "out"), start=1):
+                ttk.Entry(q, textvariable=V["f%d_d%d_%s" % (r, i, k)], width=9).grid(row=2 + i, column=c, sticky="w", padx=4, pady=2)
+            V["f%d_d%d_vol" % (r, i)] = tk.StringVar(value="")
+            ttk.Label(q, textvariable=V["f%d_d%d_vol" % (r, i)], foreground=GREY).grid(row=2 + i, column=5, sticky="w", padx=4)
+
+            def _volta(*_a, r=r, i=i):
+                try:
+                    v = _min(_hm("x", V["f%d_d%d_al" % (r, i)].get())) + _dur("x", V["f%d_d%d_du" % (r, i)].get())
+                    V["f%d_d%d_vol" % (r, i)].set("volta " + _fmt(v))
+                except Exception:
+                    V["f%d_d%d_vol" % (r, i)].set("")
+            for k_ in ("al", "du"):
+                V["f%d_d%d_%s" % (r, i, k_)].trace_add("write", _volta)
+            _volta()
+
+        def copiar_seg(r=r):
+            for i in range(1, 7):
+                for k in ("in", "al", "du", "out"):
+                    V["f%d_d%d_%s" % (r, i, k)].set(V["f%d_d0_%s" % (r, k)].get())
+        ttk.Button(q, text="Copiar a segunda para todos os dias", command=copiar_seg).grid(row=9, column=0, columnspan=4, sticky="w", pady=(8, 0), padx=4)
+    mostrar_emp()
+    ttk.Label(tf, text="Todo dia de trabalho com 6 horas ou mais precisa ter almoço. Sem nenhum funcionário cadastrado, o app funciona como antes, com um placar único.\n"
                        "No caixa, o botão Trocar funcionário permite escolher quem está atendendo se alguém cobrir o outro.",
-              foreground=GREY, wraplength=780, justify="left").grid(row=3 + MAX_FUNC, column=0, columnspan=9, sticky="w", pady=(12, 0), padx=3)
+              foreground=GREY, wraplength=780, justify="left").grid(row=5 + MAX_FUNC, column=0, columnspan=6, sticky="w", pady=(12, 0), padx=3)
+
+    # ordem: Horários, Equipe, Datas (dentro do grupo) e Horários e equipe como primeiro grupo
+    sn_h = grupos["Horários e equipe"]
+    sn_h.insert(1, sn_h.tabs()[2])
+    nb.insert(0, nb.tabs()[1])
 
     # ---------------- Maquininha e lembretes
-    t3 = tab("Maquininha")
+    t3 = tab("Maquininha", "Avisos e frases")
     ttk.Label(t3, text="Lembretes por horário", font=(FONT, 11, "bold")).grid(row=0, column=0, sticky="w")
     ttk.Label(t3, text="Um por linha, neste formato:   HH:MM | nome curto | texto do aviso\n"
                        "Exemplo:   10:15 | Carregar a maquininha | Confira a bateria e coloque para carregar\n"
@@ -303,7 +403,7 @@ def abrir(app):
     tx_lem.insert("1.0", "\n".join(" | ".join(r) for r in cfg.get("lembretes_fixos", [])))
 
     # ---------------- Frases e tarefas
-    t4 = tab("Frases")
+    t4 = tab("Frases", "Avisos e frases")
     ttk.Label(t4, text="Escolha a lista que quer editar:", font=(FONT, 11, "bold")).grid(row=0, column=0, sticky="w")
     nomes = [n for _, n in LISTAS]
     sel = tk.StringVar(value=nomes[0])
@@ -342,7 +442,7 @@ def abrir(app):
               justify="left").grid(row=3, column=0, sticky="w", pady=(8, 0))
 
     # ---------------- Pontos e prêmio
-    t5 = tab("Pontos")
+    t5 = tab("Pontos", "Pontos e penalidades")
     marca(t5, 0, "Mostrar pontos e mensagens de pontos para o caixa", "mostrar", cfg.get("mostrar_pontos", True))
     spin(t5, 1, "Pontos por tarefa feita em até 5 min do horário", "p_ok", cfg.get("pontos_no_prazo", 2), 0, 100)
     spin(t5, 2, "Pontos por tarefa feita em até 15 min", "p_leve", cfg.get("pontos_atraso_leve", 1), 0, 100)
@@ -357,7 +457,7 @@ def abrir(app):
               foreground=GREY, wraplength=620, justify="left").grid(row=8, column=0, columnspan=3, sticky="w", pady=(14, 0))
 
     # ---------------- Penalidades
-    t7 = tab("Penalidades")
+    t7 = tab("Penalidades", "Pontos e penalidades")
     marca(t7, 0, "Descontar pontos de quem demora demais para fazer uma tarefa", "pen_on", cfg.get("penalidade_ativa", True))
     spin(t7, 1, "Começa a descontar depois de", "pen_apos", cfg.get("penalidade_apos_minutos", 15), 1, 240, "minutos de atraso")
     spin(t7, 2, "Desconta a cada", "pen_cada", cfg.get("penalidade_a_cada_minutos", 10), 1, 240, "minutos a mais")
@@ -371,7 +471,7 @@ def abrir(app):
               foreground=GREY, wraplength=700, justify="left").grid(row=6, column=0, columnspan=3, sticky="w", pady=(14, 0))
 
     # ---------------- E-mail
-    t8 = tab("E-mail")
+    t8 = tab("E-mail", "Loja e conexão")
     marca(t8, 0, "Enviar o relatório do dia por e-mail, sozinho, quando o expediente acabar", "em_on", cfg.get("email_ativo", False))
     ttk.Label(t8, text="Provedor:").grid(row=1, column=0, sticky="w", pady=4)
     prov = ttk.Combobox(t8, values=["Escolha...", "Gmail", "Outlook / Hotmail", "Yahoo", "Outro"], state="readonly", width=22)
@@ -434,7 +534,7 @@ def abrir(app):
               foreground=GREY, wraplength=700, justify="left").grid(row=12, column=0, columnspan=4, sticky="w", pady=(10, 0))
 
     # ---------------- Loja e líder (nuvem automática)
-    t9 = tab("Loja")
+    t9 = tab("Loja", "Loja e conexão")
     try:
         import nuvem as _nv
     except Exception:
@@ -534,7 +634,7 @@ def abrir(app):
                        "mude em um e os outros atualizam sozinhos.", foreground=GREY, wraplength=720, justify="left").grid(row=11, column=0, columnspan=4, sticky="w", pady=(10, 0))
 
     # ---------------- Entregas (horários que os vendedores podem agendar)
-    t11 = tab("Entregas")
+    t11 = tab("Entregas", "Entregas e vendedores")
     ttk.Label(t11, text="Horários de entrega que os vendedores podem escolher", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(t11, text="Um horário por linha, no formato 09:00-11:00. Nesses horários as entregas, condicionais e trocas saem juntas, "
                         "agrupadas por bairro.", foreground=GREY, wraplength=640, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 6))
@@ -575,7 +675,7 @@ def abrir(app):
                     variable=V["imp_auto"]).grid(row=8, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
     # ---------------- Vendedores e bairros guardados
-    t12 = tab("Vendedores")
+    t12 = tab("Vendedores", "Entregas e vendedores")
     ttk.Label(t12, text="Vendedores e bairros guardados", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(t12, text="Os nomes de vendedores e os bairros novos digitados nos agendamentos são guardados sozinhos e sugeridos da próxima vez. "
                         "Aqui você corrige, acrescenta ou apaga (um por linha).", foreground=GREY, wraplength=640, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 8))
@@ -604,7 +704,7 @@ def abrir(app):
     tx_tab.configure(state="disabled")
 
     # ---------------- Celular pelo Wi-Fi da loja
-    t10 = tab("Rede")
+    t10 = tab("Rede", "Loja e conexão")
     ttk.Label(t10, text="Rede da loja: celulares e outros computadores", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
     lc = getattr(app, "local", None)
     end = lc.endereco() if lc else ""
@@ -645,7 +745,7 @@ def abrir(app):
 
     # ---------------- Aparência
     import tema as _tema
-    ta = tab("Aparência")
+    ta = tab("Aparência", "Aparência e geral")
     ttk.Label(ta, text="Escolha o visual do painel do caixa. A mudança aparece quando você salvar. \"Muda com o dia\" troca as cores sozinho: amanhecer, manhã, tarde, entardecer e noite.", foreground=GREY,
               wraplength=560, justify="left").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
     V["tema_nome"] = tk.StringVar(value=cfg.get("tema_nome", "Azul claro"))
@@ -715,7 +815,7 @@ def abrir(app):
     pinta_previa()
 
     # ---------------- Geral
-    t6 = tab("Geral")
+    t6 = tab("Geral", "Aparência e geral")
     campo(t6, 0, "Nome da loja (aparece no relatório)", "loja", cfg.get("nome_loja", ""), 34)
     campo(t6, 1, "Nome do caixa (aparece no relatório e nas frases)", "caixa", cfg.get("nome_caixa", ""), 34)
     campo(t6, 2, "Pasta dos relatórios (vazio = Área de Trabalho)", "pasta", cfg.get("pasta_relatorios", ""), 34)
@@ -754,10 +854,10 @@ def abrir(app):
         for i in range(7):
             nm = DIAS_NOMES[i]
             on = bool(V["d%d_on" % i].get())
-            a0, a1 = _hm("%s, ao chegar (início)" % nm, V["d%d_a0" % i].get()), _hm("%s, ao chegar (fim)" % nm, V["d%d_a1" % i].get())
-            p0, p1 = _hm("%s, tarde (início)" % nm, V["d%d_p0" % i].get()), _hm("%s, tarde (fim)" % nm, V["d%d_p1" % i].get())
-            if on and not (_min(a0) < _min(a1) <= _min(p0) < _min(p1)):
-                raise ValueError("%s: horários fora de ordem. Use: ao chegar início < ao chegar fim <= tarde início < tarde fim." % nm)
+            a0, a1 = _hm("%s, abre" % nm, V["d%d_a0" % i].get()), _hm("%s, sai p/ almoço" % nm, V["d%d_a1" % i].get())
+            p0, p1 = _hm("%s, volta do almoço" % nm, V["d%d_p0" % i].get()), _hm("%s, fecha" % nm, V["d%d_p1" % i].get())
+            if on and not (_min(a0) < _min(a1) < _min(p0) < _min(p1)):
+                raise ValueError("%s: precisa ter almoço. Use: Abre < Sai p/ almoço < Volta do almoço < Fecha." % nm)
             horas = set()
             for parte in V["d%d_h" % i].get().replace(";", ",").split(","):
                 if parte.strip():
@@ -783,8 +883,8 @@ def abrir(app):
             on = bool(V["x%d_on" % r].get())
             a0, a1 = _hm(rot + ", chegada início", V["x%d_a0" % r].get()), _hm(rot + ", chegada fim", V["x%d_a1" % r].get())
             p0, p1 = _hm(rot + ", tarde início", V["x%d_p0" % r].get()), _hm(rot + ", tarde fim", V["x%d_p1" % r].get())
-            if on and not (_min(a0) < _min(a1) <= _min(p0) < _min(p1)):
-                raise ValueError("%s: horários fora de ordem." % rot)
+            if on and not (_min(a0) < _min(a1) < _min(p0) < _min(p1)):
+                raise ValueError("%s: precisa ter almoço. Use: Abre < Sai p/ almoço < Volta do almoço < Fecha." % rot)
             horas = sorted({_num(rot + ", horas", t, 0, 23) for t in V["x%d_h" % r].get().replace(";", ",").split(",") if t.strip()})
             exc.append({"id": "x%d" % (r + 1), "nome": nome or "Data especial", "de": de.isoformat(), "ate": ate.isoformat(),
                         "aberto": on, "ao_chegar": [a0, a1], "tarde": [p0, p1], "horas": horas})
@@ -795,16 +895,34 @@ def abrir(app):
             nome = V["f%d_nome" % r].get().strip()
             if not nome:
                 continue
-            turnos = {}
+            turnos, almocos = {}, {}
             for i in range(7):
-                t_ = _turno("%s, %s" % (nome, DIAS_NOMES[i]), V["f%d_d%d" % (r, i)].get())
-                if t_:
-                    turnos[str(i)] = t_
+                rot_ = "%s, %s" % (nome, DIAS_NOMES[i])
+                ent_, sai_ = V["f%d_d%d_in" % (r, i)].get().strip(), V["f%d_d%d_out" % (r, i)].get().strip()
+                ai_, du_ = V["f%d_d%d_al" % (r, i)].get().strip(), V["f%d_d%d_du" % (r, i)].get().strip()
+                if not ent_ and not sai_:
+                    if ai_ or du_:
+                        raise ValueError("%s: tem almoço mas falta Entrada e Saída (apague o almoço se for folga)." % rot_)
+                    continue
+                if not ent_ or not sai_:
+                    raise ValueError("%s: preencha Entrada e Saída (ou deixe os dois vazios para folga)." % rot_)
+                ini, fim = _hm(rot_ + ", entrada", ent_), _hm(rot_ + ", saída", sai_)
+                if _min(fim) <= _min(ini):
+                    raise ValueError("%s: a saída precisa ser depois da entrada." % rot_)
+                turnos[str(i)] = [ini, fim]
+                if ai_ or du_ or _min(fim) - _min(ini) >= 360:
+                    if not ai_ or not du_:
+                        raise ValueError("%s: informe o almoço (hora que sai e duração, ex.: 10:30 e 01:30)." % rot_)
+                    a_ = _hm(rot_ + ", sai p/ almoço", ai_)
+                    d_ = _dur(rot_ + ", duração do almoço", du_)
+                    if not (_min(ini) < _min(a_) and _min(a_) + d_ < _min(fim)):
+                        raise ValueError("%s: o almoço precisa ficar dentro do turno (depois da entrada e terminar antes da saída)." % rot_)
+                    almocos[str(i)] = [a_, d_]
             fid = emp_ids[r] or "f" + uuid.uuid4().hex[:6]
             if fid in usados:
                 fid = "f" + uuid.uuid4().hex[:6]
             usados.add(fid)
-            funcs.append({"id": fid, "nome": nome, "dias": turnos})
+            funcs.append({"id": fid, "nome": nome, "dias": turnos, "almoco": almocos})
         n["funcionarios"] = funcs
 
         lem = []
