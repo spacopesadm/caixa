@@ -176,3 +176,13 @@ VERSÃO 38
 - Horários da loja: colunas renomeadas (Abre, Sai p/ almoço, Volta do almoço, Fecha), mostra a duração e todo dia aberto (e data especial) precisa ter almoço.
 - Configurações agrupadas: Horários e equipe | Avisos e frases | Pontos e penalidades | Loja e conexão | Entregas e vendedores | Aparência e geral.
 - Imprimir lembretes: botão Imprimir na lista funciona para lembrete, aviso, ligar, mandar mensagem e cobrar; novo botão "Imprimir lembretes do dia" na aba Roteiro.
+
+VERSÃO 39 - ESCOLHER QUAIS AVISOS RECEBER (COMPUTADOR E CELULAR)
+- Configurações > Avisos e frases > nova aba "Receber avisos": liga e desliga os avisos na tela deste computador e os avisos enviados ao celular. Tudo vem ligado, como sempre foi. Dá para escolher por tipo: Tarefas do caixa, Entregas e lembretes da agenda, Horários e resumo do dia, Frases e comemorações (essa última só existe no computador). A opção de tocar sons ficou nessa aba.
+- Silenciar rápido: clique com o botão direito no ícone do programa (perto do relógio) e escolha "Silenciar avisos por 1 hora" (ou "Voltar a receber os avisos"). No rodapé do painel aparece "Avisos silenciados por mais X min" ou "Avisos da tela desligados". Vale só para a tela do computador.
+- O que for desligado na tela não muda a lista de tarefas, os pontos nem o relatório do fim do dia. Erros e confirmações (impressão, atualização, conexão) continuam aparecendo.
+- A escolha do computador vale só para aquele computador. A do celular vale para a loja toda.
+- Celular: dentro do aplicativo Painel do Caixa aparece "Avisos neste celular: ligados/desligados". Toque para trocar; vale só para aquele aparelho (precisa instalar o APK novo). Ao ligar de novo, não chegam de uma vez os avisos que aconteceram enquanto estava desligado.
+- Caixinhas de marcar agora têm a marca azul e ficam cinza quando estão travadas.
+- Correção na página de Entregas do celular: depois de editar uma entrega, ela sumia da lista até recarregar a página. Agora aparece na hora e é trocada pela versão do caixa assim que ele publica. O mesmo vale para uma entrega nova (não pisca mais).
+- Correção: entrega antiga (endereço e número no mesmo campo) pode ser editada no celular sem digitar o número de novo. O campo "Outro nome da rua" estava repetido na página do celular: ficou um só.

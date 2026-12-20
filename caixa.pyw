@@ -106,6 +106,16 @@ DEFAULT_CONFIG = {
     "repetir_urgente_minutos": 3,
     "intervalo_entre_conferencias_minutos": 10,
     "som": True,
+    # quais avisos receber: tudo ligado por padrão (como sempre foi). "pc" = tela deste computador, "cel" = celular do líder
+    "avisos_pc": True,
+    "avisos_celular": True,
+    "av_pc_tarefas": True,
+    "av_pc_agenda": True,
+    "av_pc_horarios": True,
+    "av_pc_frases": True,
+    "av_cel_tarefas": True,
+    "av_cel_agenda": True,
+    "av_cel_horarios": True,
     "nome_loja": "",
     "nome_caixa": "",
     "pasta_relatorios": "",
@@ -991,7 +1001,8 @@ class App:
         Btn(w, text="Agora não (usar só neste computador)", command=adiar, font=(FONT, 9), bg=BG, fg=GREY, bd=0).pack(pady=(0, 14))
 
     # ---- configurações iguais em todos os computadores
-    CFG_LOCAIS = {"nuvem_url", "nuvem_codigo", "lider_url", "maquina_id", "maquina_nome", "cfg_rev", "pasta_relatorios", "local_ativo", "local_pin", "local_codigo", "impressora", "impressora_colunas", "imprimir_auto", "modo_cliente", "tema_nome", "tema_cor1", "tema_cor2", "tema_degrade"}
+    CFG_LOCAIS = {"nuvem_url", "nuvem_codigo", "lider_url", "maquina_id", "maquina_nome", "cfg_rev", "pasta_relatorios", "local_ativo", "local_pin", "local_codigo", "impressora", "impressora_colunas", "imprimir_auto", "modo_cliente", "tema_nome", "tema_cor1", "tema_cor2", "tema_degrade",
+                  "avisos_pc", "av_pc_tarefas", "av_pc_agenda", "av_pc_horarios", "av_pc_frases"}
 
     def empurrar_config_forte(self):
         """Ao abrir, o principal publica as configurações dele com revisão nova, para sobrescrever qualquer cópia antiga no online."""
@@ -1062,7 +1073,7 @@ class App:
             return []
         corte = (dt.date.today() - dt.timedelta(days=1)).isoformat()
         itens = sorted([it for it in agenda.vivos(self.agenda) if it["data"] >= corte], key=agenda.chave_roteiro)
-        campos = ("id", "data", "hora", "tipo", "titulo", "detalhe", "antes", "feito") + agenda.EXTRAS
+        campos = ("id", "data", "hora", "tipo", "titulo", "detalhe", "antes", "feito", "mod") + agenda.EXTRAS
         return [{k: it.get(k) for k in campos if it.get(k) not in (None, "")} for it in itens[:300]]
 
     def lista_snapshot(self):
@@ -1150,7 +1161,43 @@ class App:
             except Exception:
                 log("pedido: " + traceback.format_exc())
 
-    def avisar_lider(self, titulo, texto, prio=3):
+    # ---- quais avisos receber (tela do computador e celular)
+    def mudo(self):
+        """Segundos que faltam do "silenciar por 1 hora" (0 = não está silenciado)."""
+        return max(0, int(getattr(self, "mudo_ate", 0) - time.time()))
+
+    def avisa_pc(self, cat):
+        """Pode aparecer na tela deste computador um aviso deste tipo? (tarefas, agenda, horarios, frases)"""
+        if self.mudo():
+            return False
+        return bool(self.cfg.get("avisos_pc", True)) and bool(self.cfg.get("av_pc_" + cat, True))
+
+    def avisa_cel(self, cat):
+        """Pode ser enviado ao celular um aviso deste tipo? (tarefas, agenda, horarios)"""
+        return bool(self.cfg.get("avisos_celular", True)) and bool(self.cfg.get("av_cel_" + cat, True))
+
+    def alternar_mudo(self):
+        """Bandeja: silencia os avisos da tela por 1 hora (ou volta a receber). O celular não é afetado."""
+        if self.mudo():
+            self.mudo_ate = 0
+            self.show("Avisos", "Voltou a receber os avisos neste computador", "tag", 4500, True)
+        else:
+            self.show("Avisos", "Avisos silenciados neste computador por 1 hora", "tag", 4500, True)
+            self.mudo_ate = time.time() + 3600
+        self.refresh()
+
+    def texto_avisos(self):
+        """Linha de estado no painel: só aparece quando os avisos NÃO estão todos ligados."""
+        falta = self.mudo()
+        if falta:
+            return "Avisos silenciados por mais %d min" % ((falta + 59) // 60)
+        if not self.cfg.get("avisos_pc", True):
+            return "Avisos da tela desligados"
+        return ""
+
+    def avisar_lider(self, titulo, texto, prio=3, cat="tarefas"):
+        if not self.avisa_cel(cat):
+            return
         if self.local is not None:
             self.local.avisar(titulo, texto, prio)
         if self.nuvem is not None and not self.cfg.get("modo_cliente"):
@@ -1543,6 +1590,25 @@ class App:
         self.close_pending_pop(p)
         p["level"] = level
         p["maxlevel"] = max(p.get("maxlevel", 0), level)
+        # celular: vale a escolha "Enviar avisos para o celular", mesmo que a tela do computador esteja sem avisos
+        if self.local is not None and not p.get("local_n%d" % level) and self.avisa_cel("tarefas"):
+            p["local_n%d" % level] = True
+            self.local.avisar(("Caixa: " if level < 2 else "URGENTE: ") + p["label"], p["text"], 3 + level)
+        if level == 2 and not p.get("lider_avisado") and self.avisa_cel("tarefas"):
+            p["lider_avisado"] = True
+            self.avisar_lider("Caixa: tarefa atrasada", "%s está pendente há %s." % (p["label"], ago_txt(elapsed)), 4)
+        if not self.avisa_pc("tarefas"):
+            # tela deste computador sem avisos de tarefa: nada aparece, mas o relógio dos próximos níveis segue normal
+            if not self.state.get("silenciados"):
+                self.state["silenciados"] = 1
+                self.save()
+            if level == 0:
+                p["next_at"] = p["start"] + e1
+            elif level == 1:
+                p["next_at"] = p["start"] + e2
+            else:
+                p["next_at"] = time.time() + self.cfg["repetir_urgente_minutos"] * 60
+            return
         self.last_shown = time.time()
         self.state["shown"] += 1
         self.save()
@@ -1550,9 +1616,6 @@ class App:
             btns = [("Abrir a lista", self.open_window), ("Adiar", lambda: self.snooze(pid))]
         else:
             btns = [("Concluído", lambda: self.complete(pid)), ("Adiar %d min" % self.cfg["adiar_minutos"], lambda: self.snooze(pid))]
-        if self.local is not None and not p.get("local_n%d" % level):
-            p["local_n%d" % level] = True
-            self.local.avisar(("Caixa: " if level < 2 else "URGENTE: ") + p["label"], p["text"], 3 + level)
         if level == 0:
             self.beep(0)
             p["pop"] = self.card("br", 400, PINK, "#FFFFFF", p["label"], p["text"], btns, text_size=14)
@@ -1564,9 +1627,6 @@ class App:
             p["next_at"] = p["start"] + e2
         else:
             self.alarm(2)
-            if not p.get("lider_avisado"):
-                p["lider_avisado"] = True
-                self.avisar_lider("Caixa: tarefa atrasada", "%s está pendente há %s." % (p["label"], ago_txt(elapsed)), 4)
             p["pop"] = self.card("tc", 900, RED, "#FFFFFF", "URGENTE · " + p["label"],
                                  p["text"] + "  (pendente há %s)" % ago_txt(elapsed) + self.pen_txt(elapsed), btns, text_size=20)
             self.root.after(0, lambda: self.edge_flash(RED, 6000))
@@ -1611,7 +1671,9 @@ class App:
         self.fired.add(key)
         return True
 
-    def notify(self, label, text, fmt="tag", ms=14000):
+    def notify(self, label, text, fmt="tag", ms=14000, cat="horarios"):
+        if not self.avisa_pc(cat):
+            return
         if self.holding():
             if all(q[1] != text for q in self.queue_hold):
                 self.queue_hold.append((label, text, fmt, ms))
@@ -1653,7 +1715,7 @@ class App:
         if m == a[1] - 5 and self.once("prel"):
             self.notify("Quase hora do almoço", "Confira o caixa antes de sair")
         if (ph == "end" and self.cfg.get("gerar_relatorio_no_fim", True) and not self.state.get("relatorio_gerado")
-                and (self.state["log"] or self.state.get("shown")) and self.once("fim")):
+                and (self.state["log"] or self.state.get("shown") or self.state.get("silenciados")) and self.once("fim")):
             self.fim_alvo = time.time() + 25 * self.minha_vez_relatorio()
         if m == a[1] and self.once("lunch"):
             self.notify("Almoço", "Bom almoço! Volta às %s" % self.cfg["tarde_horario"][0], "banner", 7000)
@@ -1724,7 +1786,9 @@ class App:
         if time.time() < self.next_random:
             return
         busy = any(p.get("pop") and not p["pop"].closed for p in self.pend.values())
-        if not self.in_work(m):
+        if not self.avisa_pc("frases"):
+            self.next_random = self.sched_random()
+        elif not self.in_work(m):
             self.next_random = self.sched_random()
         elif self.holding() or busy or time.time() - self.last_shown < 90:
             self.next_random = time.time() + 45
@@ -2073,7 +2137,7 @@ class App:
         if any(not self.resolved(p, m) for p in self.pend.values()):
             return
         extra = self.award_day()
-        self.avisar_lider("Caixa: dia completo", "Todas as tarefas de hoje foram feitas.", 3)
+        self.avisar_lider("Caixa: dia completo", "Todas as tarefas de hoje foram feitas.", 3, "horarios")
         base = self.fill_name(random.choice(self.cfg["mensagens_dia_completo"] or ["Parabéns! Tudo certo hoje."]))
         self.celebrate("Dia completo!", base + extra)
 
@@ -2092,6 +2156,8 @@ class App:
         threading.Thread(target=run, daemon=True).start()
 
     def cheer(self, nome, msg=None, pts=None, combo=0, pen=0):
+        if not self.avisa_pc("frases"):
+            return
         msg = self.fill_name(msg or random.choice(self.cfg["mensagens_alegres"] or ["Muito bem!"]))
         if pts is not None and self.cfg.get("mostrar_pontos", True):
             msg += "\n%+d pontos" % pts  + (" · demora: -%d" % pen if pen else "")
@@ -2099,6 +2165,8 @@ class App:
         self.card("br", 380, GREEN if not pen else ORANGE, "#FFFFFF", "Concluído · " + nome, msg, [], ms=5000, text_size=13, click_close=True)
 
     def celebrate(self, title="Dia completo!", text=None, corner="bc"):
+        if not self.avisa_pc("frases"):
+            return
         text = text or self.fill_name(random.choice(self.cfg["mensagens_dia_completo"] or ["Parabéns! Tudo certo hoje."]))
         self.chime(True)
         W, H = 540, 170
@@ -2193,12 +2261,14 @@ class App:
             return
         self.state["relatorio_gerado"] = True
         self.save()
-        self.avisar_lider("Caixa: fim do expediente", "Relatório do dia gerado%s." % ("" if completo else ". Ficaram tarefas sem fazer"), 3)
+        self.avisar_lider("Caixa: fim do expediente", "Relatório do dia gerado%s." % ("" if completo else ". Ficaram tarefas sem fazer"), 3, "horarios")
         mandar = bool(self.cfg.get("email_ativo")) and envio is not None
         if mandar:
             self.queue_email(path, self.state)
         fim = " e enviado por e-mail" if mandar else ""
-        if completo and extra:
+        if not self.avisa_pc("horarios"):
+            return          # o relatório já foi gerado (e enviado); só o cartão na tela fica de fora
+        if completo and extra and self.avisa_pc("frases"):
             self.celebrate("Expediente completo!", "Tudo feito hoje. Parabéns! O relatório foi gerado%s." % fim + extra)
         elif completo:
             self.report_card(path, "Fim do expediente", "Parabéns pelo dia! O relatório foi gerado%s." % fim)
@@ -2432,7 +2502,7 @@ class App:
                 i = p.get("item") or {}
                 try:
                     self.show("Pedido NÃO aceito", "%s (%s): %s. Peça para %s agendar de novo." % (i.get("cliente", "?"), i.get("tipo", ""), e, i.get("vendedor") or "a vendedora"), "tag", 20000, True)
-                    self.avisar_lider("Pedido de agendamento recusado", "%s: %s" % (i.get("cliente", "?"), e), 4)
+                    self.avisar_lider("Pedido de agendamento recusado", "%s: %s" % (i.get("cliente", "?"), e), 4, "agenda")
                 except Exception:
                     pass
             return False
@@ -2770,11 +2840,17 @@ class App:
             corpo = it["titulo"]
         iid = it["id"]
         hora_txt = "qualquer horário" if agenda.e_qualquer(it.get("janela")) else it["hora"]
+        # celular primeiro: vale a escolha "Enviar avisos para o celular", mesmo com a tela do computador sem avisos
+        if pre:
+            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (self.min_para(it), it["hora"], corpo_completo), 3, "agenda")
+        elif e["n"] == 1:
+            self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo_completo, 4, "agenda")
+        if not self.avisa_pc("agenda"):
+            return
         if pre:
             self.beep(0)
             e["pop"] = self.card("br", 340, ROXO if it.get("janela") else BLUE, "#FFFFFF", "Daqui a %d min · %s · %s" % (self.min_para(it), it["tipo"], hora_txt), corpo,
                                  [("Ok", None), ("Já fiz", lambda: self.ag_feito(iid))], text_size=12)
-            self.avisar_lider("Agenda: %s" % it["tipo"], "Daqui a %d min (%s): %s" % (self.min_para(it), it["hora"], corpo_completo), 3)
             return
         cor = RED if atraso >= 15 else (ROXO if it.get("janela") else PINK)
         if atraso >= 15:
@@ -2788,8 +2864,6 @@ class App:
                              botoes, text_size=12)
         if atraso >= 15:
             self.root.after(0, lambda: self.edge_flash(cor, 2500))
-        if e["n"] == 1:
-            self.avisar_lider("Agenda: %s agora" % it["tipo"], corpo_completo, 4)
 
     def backup_diario(self):
         """Uma cópia por dia dos arquivos de dados em <pasta do programa>/backups/AAAA-MM-DD (guarda 14 dias)."""
@@ -2839,6 +2913,9 @@ class App:
     def tick_pendencias(self):
         """Entregas/retiradas de dias anteriores que ninguém marcou como feitas: um resumo de tempos em tempos (não some sozinho)."""
         if time.time() < getattr(self, "pend_next", 0):
+            return
+        if not self.avisa_pc("agenda"):
+            self.pend_next = time.time() + 300
             return
         hoje = dt.date.today()
         limite = (hoje - dt.timedelta(days=7)).isoformat()
@@ -3752,6 +3829,8 @@ class App:
         else:
             self.hold_until = 0
             items, self.queue_hold = self.queue_hold[:2], []
+            if not self.avisa_pc("horarios"):
+                items = []
             for i, (label, text, fmt, ms) in enumerate(items):
                 self.root.after(6000 + i * 8000, lambda a=(label, text, fmt, ms): self.show(*a))
         self.refresh()
@@ -3779,6 +3858,7 @@ class App:
         menu = pystray.Menu(
             pystray.MenuItem("Abrir checklist", put("open"), default=True),
             pystray.MenuItem("Cliente na frente (pausar avisos)", put("hold")),
+            pystray.MenuItem(lambda item: "Voltar a receber os avisos" if self.mudo() else "Silenciar avisos por 1 hora", put("mudo")),
             pystray.MenuItem("Trocar funcionário", put("switch")),
             pystray.MenuItem("Agenda", put("agenda")),
             pystray.MenuItem("Horário de hoje", put("hoje")),
@@ -3815,6 +3895,8 @@ class App:
                 self.open_window()
             elif c == "hold":
                 self.set_hold(not self.holding())
+            elif c == "mudo":
+                self.alternar_mudo()
             elif c == "test":
                 self.demo()
             elif c == "report":
@@ -4268,7 +4350,7 @@ class App:
             W["hold"].config(text="Em pausa %d:%02d · voltar" % (left // 60, left % 60), bg=BLUE, fg="#FFFFFF")
         else:
             W["hold"].config(text="Cliente na frente", bg="#2D3B50", fg="#FFFFFF")
-        W["stats"].config(text="Avisos hoje: %d · Confirmados: %d" % (self.state["shown"], self.state["ok"]))
+        W["stats"].config(text=self.texto_avisos() or ("Avisos hoje: %d · Confirmados: %d" % (self.state["shown"], self.state["ok"])))
         # placar
         emp = self.current_emp()
         W["emp"].config(text=("No caixa agora: %s%s" % (emp["nome"], " (escolhido à mão)" if self.state.get("func_manual") else "")) if emp else "")

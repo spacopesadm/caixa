@@ -18,6 +18,14 @@ DIAS_NOMES = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domi
 MAX_FUNC = 6
 MAX_EXC = 8
 
+# (chave, nome, explicação, existe aviso no celular?) -> config: av_pc_<chave> e av_cel_<chave>
+TIPOS_AVISO = [
+    ("tarefas", "Tarefas do caixa", "ao chegar, caixa de hora em hora, conferências e lembretes fixos (e quando ficam atrasados)", True),
+    ("agenda", "Entregas e lembretes da agenda", "entrega, condicional, vem buscar, lembretes de cliente e pedidos dos vendedores", True),
+    ("horarios", "Horários e resumo do dia", "bom dia, almoço de cada funcionária, fim do expediente e dia completo", True),
+    ("frases", "Frases e comemorações", "frases durante o atendimento, \"Concluído\" e \"Dia completo!\"", False),
+]
+
 LISTAS = [
     ("ao_chegar", "Tarefas de ao chegar (uma por linha)"),
     ("conferencias", "Conferências do dia (nome | observação opcional)"),
@@ -211,6 +219,54 @@ def abrir(app):
         V[chave] = tk.BooleanVar(value=bool(valor))
         ttk.Checkbutton(parent, text=texto, variable=V[chave]).grid(row=r, column=0, columnspan=3, sticky="w", pady=4)
 
+    # ---------------- Quais avisos receber (tela do computador e celular)
+    tr = tab("Receber avisos", "Avisos e frases")
+    ttk.Label(tr, text="Quais avisos você quer receber", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
+    ttk.Label(tr, text="Tudo vem ligado, como sempre foi. Desmarque o que não quiser. Erros e confirmações de algo que você mandou fazer "
+                       "(impressão, relatório) continuam aparecendo.",
+              foreground=GREY, wraplength=640, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 6))
+    marca(tr, 2, "Mostrar avisos na tela deste computador", "avisos_pc", cfg.get("avisos_pc", True))
+    V["som"] = tk.BooleanVar(value=bool(cfg.get("som", True)))
+    c_som = ttk.Checkbutton(tr, text="Tocar sons junto com os avisos", variable=V["som"])
+    c_som.grid(row=3, column=0, columnspan=3, sticky="w", pady=4, padx=(24, 0))
+    marca(tr, 4, "Enviar avisos para o celular", "avisos_celular", cfg.get("avisos_celular", True))
+    quadro = ttk.Frame(tr)
+    quadro.grid(row=5, column=0, columnspan=3, sticky="w", pady=(8, 0))
+    ttk.Label(quadro, text="Tipo de aviso", foreground=GREY, font=(FONT, 9, "bold")).grid(row=0, column=0, sticky="w")
+    ttk.Label(quadro, text="Neste computador", foreground=GREY, font=(FONT, 9, "bold")).grid(row=0, column=1, padx=16)
+    ttk.Label(quadro, text="No celular", foreground=GREY, font=(FONT, 9, "bold")).grid(row=0, column=2, padx=16)
+    filhos_pc, filhos_cel = [c_som], []
+    for i, (cat, nome, dica, tem_cel) in enumerate(TIPOS_AVISO, start=1):
+        cx = ttk.Frame(quadro)
+        cx.grid(row=i, column=0, sticky="w", pady=3)
+        ttk.Label(cx, text=nome).pack(anchor="w")
+        ttk.Label(cx, text=dica, foreground=GREY, font=(FONT, 9), wraplength=380, justify="left").pack(anchor="w")
+        V["av_pc_" + cat] = tk.BooleanVar(value=bool(cfg.get("av_pc_" + cat, True)))
+        c1 = ttk.Checkbutton(quadro, variable=V["av_pc_" + cat])
+        c1.grid(row=i, column=1)
+        filhos_pc.append(c1)
+        if tem_cel:
+            V["av_cel_" + cat] = tk.BooleanVar(value=bool(cfg.get("av_cel_" + cat, True)))
+            c2 = ttk.Checkbutton(quadro, variable=V["av_cel_" + cat])
+            c2.grid(row=i, column=2)
+            filhos_cel.append(c2)
+        else:
+            ttk.Label(quadro, text="—", foreground=GREY).grid(row=i, column=2)
+
+    def liga_filhos(mestre, filhos):
+        """Com o botão geral desmarcado, as caixinhas de cada tipo ficam cinza (e voltam ao ligar)."""
+        def aplicar(*_):
+            for c in filhos:
+                c.state(["!disabled" if V[mestre].get() else "disabled"])
+        V[mestre].trace_add("write", aplicar)
+        aplicar()
+    liga_filhos("avisos_pc", filhos_pc)
+    liga_filhos("avisos_celular", filhos_cel)
+    ttk.Label(tr, text="Silenciar rapidinho: botão direito no ícone do programa (perto do relógio) > \"Silenciar avisos por 1 hora\" (só a tela deste "
+                       "computador). No celular, o botão \"Avisos neste celular\", dentro do aplicativo, liga e desliga só aquele aparelho. "
+                       "Para receber também fora do Wi-Fi da loja, veja a aba Loja (app ntfy).",
+              foreground=GREY, wraplength=640, justify="left").grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
     # ---------------- Avisos
     t1 = tab("Avisos", "Avisos e frases")
     ttk.Label(t1, text="Com que frequência os avisos aparecem", font=(FONT, 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
@@ -227,7 +283,6 @@ def abrir(app):
     ttk.Label(t1, text="Conferências (Pix, vendas, entregas, promissórias)", font=(FONT, 11, "bold")).grid(row=10, column=0, columnspan=3, sticky="w", pady=(14, 6))
     spin(t1, 11, "Pedir cada conferência de novo a cada", "rep", cfg["repetir_conferencia_minutos"], 20, 600, "minutos")
     spin(t1, 12, "Intervalo entre uma conferência e a próxima", "gap", cfg["intervalo_entre_conferencias_minutos"], 0, 120, "minutos")
-    marca(t1, 13, "Tocar sons junto com os avisos", "som", cfg.get("som", True))
 
     # ---------------- Horários por dia da semana
     t2 = tab("Horários", "Horários e equipe")
@@ -623,7 +678,7 @@ def abrir(app):
             tk.Label(t9, image=w._qr, bd=0).grid(row=4, column=3, rowspan=4, sticky="ne", padx=(24, 0))
         except Exception:
             pass
-    marca(t9, 9, "Avisar o líder no celular quando uma tarefa ficar urgente (pelo app ntfy)", "nt_on", cfg.get("ntfy_ativo", True))
+    marca(t9, 9, "Mandar os avisos do celular também pela internet (app ntfy), para chegarem fora do Wi-Fi da loja", "nt_on", cfg.get("ntfy_ativo", True))
     campo(t9, 12, "PIN do líder (4 a 8 números; vazio = sem PIN)", "pin", cfg.get("pin_lider", ""), 12)
     ttk.Label(t9, text="Sem o PIN, o funcionário que abrir o link no celular não consegue entrar na área do líder para conferir as próprias tarefas. "
                        "É uma proteção simples, não substitui não compartilhar o link do líder.", foreground=GREY, wraplength=720,
@@ -845,6 +900,12 @@ def abrir(app):
         n["repetir_conferencia_minutos"] = _num("Repetir conferências", V["rep"].get(), 20, 600)
         n["intervalo_entre_conferencias_minutos"] = _num("Intervalo entre conferências", V["gap"].get(), 0, 120)
         n["som"] = bool(V["som"].get())
+        n["avisos_pc"] = bool(V["avisos_pc"].get())
+        n["avisos_celular"] = bool(V["avisos_celular"].get())
+        for cat, _nome, _dica, tem_cel in TIPOS_AVISO:
+            n["av_pc_" + cat] = bool(V["av_pc_" + cat].get())
+            if tem_cel:
+                n["av_cel_" + cat] = bool(V["av_cel_" + cat].get())
         n["tema_nome"] = V["tema_nome"].get()
         n["tema_cor1"] = V["tema_cor1"].get().strip().upper()
         n["tema_cor2"] = V["tema_cor2"].get().strip().upper()

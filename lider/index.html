@@ -18,7 +18,7 @@ header{padding:calc(16px + env(safe-area-inset-top)) 0 8px;display:flex;align-it
 h1{font-size:20px;margin:0}
 h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:22px 0 8px}
 .sub{color:var(--mut);font-size:14px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
 .on .dot{background:var(--ok)}.off .dot{background:var(--bad)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px}
@@ -42,6 +42,7 @@ select,input{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid v
 .card label{display:block;margin:10px 0 4px;font-size:14px;color:var(--mut)}
 .setup label{display:block;margin:10px 0 4px;font-size:14px;color:var(--mut)}
 .err{color:var(--bad);font-size:14px;margin-top:8px}
+.pb{min-height:32px;padding:4px 12px;font-size:13px;font-weight:500;color:var(--ink);margin:0 0 4px}
 </style>
 </head>
 <body>
@@ -164,6 +165,17 @@ function renderAgenda(s){
   return h;
 }
 window.modo=function(m){S.modo=m;guardar("cx_modo",m);render()};
+// só existe dentro do aplicativo Android: liga/desliga os avisos (som e vibração) apenas neste celular
+function avisosApp(){return !!(window.AndroidAvisos&&typeof window.AndroidAvisos.ativo==="function")}
+function avisosBtn(){
+  if(!avisosApp())return "";
+  var on=true;try{on=!!window.AndroidAvisos.ativo()}catch(e){}
+  return '<button type="button" class="pill pb '+(on?"on":"off")+'" onclick="alternaAvisos()"><span class="dot"></span>Avisos neste celular: '+(on?"ligados":"desligados")+'</button>';
+}
+window.alternaAvisos=function(){
+  try{window.AndroidAvisos.definir(!window.AndroidAvisos.ativo())}catch(e){}
+  render();
+};
 window.escolherFunc=function(id){S.func=id;guardar("cx_func",id);render()};
 window.marcar=function(k,id){
   var s=S.snap;if(!s)return;
@@ -225,7 +237,7 @@ function render(){
   var s=S.snap,h='';
   var vivo=S.meta&&S.meta.atualizado&&(Date.now()-S.meta.atualizado<12*60000);
   h+='<header><div><h1>'+esc((s&&s.loja)||(S.meta&&S.meta.loja)||"Caixa")+'</h1><div class="sub">'+dataBR(S.dia)+(S.dia===hoje()?" · hoje":"")+'</div></div>'+
-     '<span class="pill '+(vivo?"on":"off")+'"><span class="dot"></span>'+(S.meta&&S.meta.atualizado?(vivo?"ao vivo · "+ha(S.meta.atualizado):"sem sinal · "+ha(S.meta.atualizado)):"sem dados")+'</span></header>';
+     '<span class="pill '+(vivo?"on":"off")+'"><span class="dot"></span>'+(S.meta&&S.meta.atualizado?(vivo?"ao vivo · "+ha(S.meta.atualizado):"sem sinal · "+ha(S.meta.atualizado)):"sem dados")+'</span></header>'+avisosBtn();
   h+=abas();
   if(S.erro)h+='<div class="err">'+esc(S.erro)+'</div>';
   if(S.modo==="lider"&&S.meta&&S.meta.pin&&!S.pinOk){

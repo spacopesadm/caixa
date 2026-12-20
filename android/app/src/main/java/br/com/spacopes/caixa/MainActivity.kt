@@ -173,6 +173,7 @@ class MainActivity : Activity() {
         s.domStorageEnabled = true
         s.cacheMode = WebSettings.LOAD_NO_CACHE
         w.addJavascriptInterface(PonteLembretes(applicationContext), "AndroidLembretes")
+        if (!BuildConfig.VENDEDOR) w.addJavascriptInterface(PonteAvisos(applicationContext), "AndroidAvisos")
         w.webViewClient = object : WebViewClient() {
             /** Links de WhatsApp (e qualquer endereço de fora) abrem no aplicativo certo, não dentro desta tela. */
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

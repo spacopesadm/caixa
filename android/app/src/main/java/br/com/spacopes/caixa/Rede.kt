@@ -20,6 +20,9 @@ object Dados {
     fun salvar(c: Context, host: String, codigo: String) {
         p(c).edit().putString("host", host).putString("codigo", codigo).putLong("ultimo_aviso", -1L).apply()
     }
+    /** O líder pode desligar os avisos só neste celular. O aplicativo continua abrindo e funcionando normalmente. */
+    fun avisosLigados(c: Context): Boolean = p(c).getBoolean("avisos_on", true)
+    fun definirAvisos(c: Context, ligados: Boolean) { p(c).edit().putBoolean("avisos_on", ligados).apply() }
     fun salvarHost(c: Context, host: String) { p(c).edit().putString("host", host).apply() }
     fun salvarUltimo(c: Context, v: Long) { p(c).edit().putLong("ultimo_aviso", v).apply() }
     fun limpar(c: Context) { p(c).edit().clear().apply() }

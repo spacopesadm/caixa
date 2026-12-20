@@ -12,6 +12,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.webkit.JavascriptInterface
 import org.json.JSONObject
 
 /** Fica rodando em segundo plano, pergunta ao computador do caixa se há avisos novos e toca/vibra no celular. */
@@ -110,6 +111,7 @@ class AvisosService : Service() {
         var ultimaBusca = 0L
         while (rodando) {
             try {
+                if (!Dados.avisosLigados(this)) { rodando = false; stopSelf(); break }     // o líder desligou os avisos neste celular
                 if (!Dados.pareado(this)) { estado("Abra o app para conectar ao computador do caixa"); Thread.sleep(5000); continue }
                 val url = Dados.base(this) + "/lojas/" + Dados.codigo(this) + "/avisos.json?desde=" + maxOf(0L, Dados.ultimoAviso(this))
                 val r = Rede.http("GET", url, null, 4000)
@@ -147,8 +149,29 @@ class AvisosService : Service() {
 
     companion object {
         fun iniciar(c: Context) {
+            if (!Dados.avisosLigados(c)) return
             val i = Intent(c, AvisosService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
         }
+    }
+}
+
+/** Ponte entre a página do líder e o celular: liga/desliga os avisos só neste aparelho. Só existe dentro do app. */
+class PonteAvisos(private val c: Context) {
+    @JavascriptInterface
+    fun ativo(): Boolean = try { Dados.avisosLigados(c) } catch (e: Exception) { true }
+
+    @JavascriptInterface
+    fun definir(ligar: Boolean): Boolean {
+        try {
+            Dados.definirAvisos(c, ligar)
+            if (ligar) {
+                Dados.salvarUltimo(c, -1L)          // não toca de uma vez o que aconteceu enquanto estava desligado
+                if (Dados.pareado(c)) AvisosService.iniciar(c)
+            } else {
+                c.stopService(Intent(c, AvisosService::class.java))
+            }
+        } catch (e: Exception) { }
+        return ativo()
     }
 }

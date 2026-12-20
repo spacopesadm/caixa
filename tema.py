@@ -438,9 +438,15 @@ def estilo_ttk(w):
         style.configure("TLabel", background=BRANCO, font=(FONT, 10))
         style.configure("TLabelframe", background=BRANCO, bordercolor="#E3E8F0")
         style.configure("TLabelframe.Label", background=BRANCO, font=(FONT, 10, "bold"))
-        style.configure("TCheckbutton", background=BRANCO, font=(FONT, 10))
-        style.map("TCheckbutton", background=[("active", BRANCO)])
-        style.configure("TRadiobutton", background=BRANCO, font=(FONT, 10))
+        # caixinhas e bolinhas: marca na cor da marca, borda suave e, quando desativadas, bem cinza (dá para ver que estão travadas)
+        for est in ("TCheckbutton", "TRadiobutton"):
+            style.configure(est, background=BRANCO, font=(FONT, 10), indicatorbackground=BRANCO, indicatorforeground=AZUL,
+                            upperbordercolor="#B8C2D1", lowerbordercolor="#B8C2D1", focuscolor=BRANCO)
+            style.map(est, background=[("active", BRANCO)],
+                      indicatorbackground=[("disabled", "#EEF1F5"), ("pressed", "#E3E9F3"), ("!disabled", BRANCO)],
+                      indicatorforeground=[("disabled", "#B6BDC9"), ("!disabled", AZUL)],
+                      upperbordercolor=[("disabled", "#D9DEE6")], lowerbordercolor=[("disabled", "#D9DEE6")],
+                      foreground=[("disabled", "#9AA3B0")])
         style.configure("TNotebook", background=BRANCO, borderwidth=0, tabmargins=(0, 0, 0, 0))
         style.configure("TNotebook.Tab", padding=(8, 7), font=(FONT, 9, "bold"), background=SUAVE, foreground="#5B6878", borderwidth=0)
         style.map("TNotebook.Tab", background=[("selected", BRANCO), ("active", "#E3E9F3")], foreground=[("selected", AZUL)])
