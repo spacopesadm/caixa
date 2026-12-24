@@ -38,6 +38,25 @@ class Ticket:
         return bytes(self.b)
 
 
+def _bloco_pagamento(t, it, onde):
+    """PAGAMENTO (pago/a pagar, forma, troco) e faixa PRESENTE. Itens antigos sem essas informações não imprimem nada."""
+    import agenda
+    pago = agenda.e_sim(it.get("pago"))
+    if str(it.get("pago") or "").strip() or it.get("tipo") == agenda.BUSCAR:
+        t.linha()
+        t.texto("PAGAMENTO", negrito=True)
+        t.texto("PAGO" if pago else "A PAGAR NA " + onde, negrito=True, grande=True)
+        if it.get("pagamento"):
+            t.texto(("Forma: %s" if pago else "Vai pagar com: %s") % it["pagamento"])
+        tr = agenda.texto_troco(it)
+        if tr:
+            t.texto(tr.upper(), negrito=True, grande=True)
+    if agenda.e_presente(it):
+        t.linha()
+        t.texto("*** PRESENTE ***", negrito=True, grande=True, centro=True)
+        t.texto("Embalar para presente", centro=True)
+
+
 def montar_endereco(it, colunas=48):
     """Cupom da entrega: nome, telefone, endereço e ponto de referência (letras grandes, para o entregador ler fácil)."""
     t = Ticket(colunas)
@@ -76,6 +95,7 @@ def montar_endereco(it, colunas=48):
         t.linha()
         t.texto("PONTO DE REFERÊNCIA", negrito=True)
         t.texto(it["referencia"], grande=True)
+    _bloco_pagamento(t, it, "ENTREGA")
     if it.get("obs"):
         t.linha()
         t.texto("OBS: %s" % it["obs"])
@@ -104,12 +124,7 @@ def montar_retirada(it, colunas=48):
         t.texto("Telefone: %s" % it["telefone"])
     t.texto("QUEM VEM PEGAR", negrito=True)
     t.texto(it.get("quem_busca") or "A própria cliente", grande=True)
-    t.linha()
-    t.texto("PAGAMENTO", negrito=True)
-    pago = str(it.get("pago") or "").lower().startswith("s")
-    t.texto("PAGO" if pago else "A PAGAR NA RETIRADA", negrito=True, grande=True)
-    if it.get("pagamento"):
-        t.texto(("Forma: %s" if pago else "Vai pagar com: %s") % it["pagamento"])
+    _bloco_pagamento(t, it, "RETIRADA")
     if it.get("obs"):
         t.linha()
         t.texto("OBS: %s" % it["obs"])

@@ -96,8 +96,7 @@ function montarForm(){
     '<label>Telefone <i id="i_tel">*</i></label><input id="f_tel" type="tel" inputmode="numeric" placeholder="(33) 99999-9999" autocomplete="off">'+
     '<div id="w_busca" style="display:none">'+
       '<label>Quem vem pegar <small>(vazio = a própria cliente)</small></label><input id="f_quem" autocomplete="off" placeholder="Ex.: marido, mãe, motoboy">'+
-      '<div class="row"><div><label>Já está pago? <i>*</i></label><select id="f_pago"><option value="">Escolha</option><option>Sim</option><option>Não</option></select></div>'+
-      '<div><label>Como foi o pagamento? <i id="i_forma"></i></label><select id="f_forma"><option value="">Escolha</option>'+FORMAS.map(function(t){return '<option>'+t+'</option>'}).join("")+'</select></div></div></div>'+
+      '</div>'+
     '<div id="w_end">'+
     '<div class="info i-n" style="margin:8px 0 0"><b>Copiou a mensagem do cliente?</b> Cole aqui que eu separo o endereço sozinho.<textarea id="f_cola" rows="2" style="width:100%;margin-top:6px" placeholder="Cole aqui a mensagem do WhatsApp"></textarea><div id="i_cola" style="margin-top:4px;font-size:13px"></div></div>'+
     '<label>Bairro <i>*</i></label><input id="f_bairro" autocomplete="off" placeholder="Digite o começo do nome (ex.: cen, sant)">'+
@@ -113,6 +112,11 @@ function montarForm(){
     '<div id="w_esp" style="display:none"><label>Horário específico <i>*</i></label><input id="f_esp" type="time"></div>'+
     '<div id="i_jan"></div></div>'+
     '<div id="w_hoje" class="info i-n" style="display:none">Vem buscar fica agendado para hoje (dia do lançamento). Não precisa marcar dia nem horário.</div>'+
+    '<div id="w_pag"><div class="row"><div><label>Já está pago? <i id="i_pago">*</i></label><select id="f_pago"><option value="">Escolha</option><option>Sim</option><option>Não</option></select></div>'+
+    '<div><label>Forma de pagamento <i id="i_forma"></i></label><select id="f_forma"><option value="">Escolha</option>'+FORMAS.map(function(t){return '<option>'+t+'</option>'}).join("")+'</select></div></div>'+
+    '<div id="w_troco" class="row" style="display:none"><div><label>Precisa de troco?</label><select id="f_troco"><option>Não</option><option>Sim</option></select></div>'+
+    '<div id="w_trp" style="visibility:hidden"><label>Troco para quanto? (R$)</label><input id="f_trp" inputmode="decimal" autocomplete="off" placeholder="Ex.: 100"></div></div></div>'+
+    '<label>É presente?</label><select id="f_pres"><option>Não</option><option>Sim</option></select>'+
     '<label>Observações</label><textarea id="f_det" rows="2" placeholder="Ex.: levar maquininha, cliente só atende depois das 10h"></textarea>'+
     '<button class="go" id="b_enviar">Agendar</button><div id="f_msg"></div></div>'+
     '<div id="lista"></div>';
@@ -126,7 +130,14 @@ function montarForm(){
     document.getElementById("b_enviar").textContent=b?"Agendar retirada":"Agendar";
     msg("")}
   document.getElementById("f_tipo").addEventListener("change",trocaTipo);
-  document.getElementById("f_pago").addEventListener("change",function(){document.getElementById("i_forma").textContent=this.value==="Sim"?"*":""});
+  function atualizaPag(){
+    var pg=val("f_pago"),fm=val("f_forma"),tr=document.getElementById("w_troco"),t=val("f_tipo");
+    document.getElementById("i_forma").textContent=pg==="Sim"?"*":"";
+    document.getElementById("i_pago").textContent=(t==="Entrega"||t==="Vem buscar")?"*":"";
+    tr.style.display=(pg==="Não"&&fm==="Dinheiro")?"flex":"none";
+    document.getElementById("w_trp").style.visibility=val("f_troco")==="Sim"?"visible":"hidden"}
+  window.atualizaPag=atualizaPag;
+  ["f_pago","f_forma","f_troco","f_tipo"].forEach(function(id){document.getElementById(id).addEventListener("change",atualizaPag)});
   document.getElementById("f_tel").addEventListener("input",function(ev){
     var d=limpaTel(this.value),o=d;
     if(d.length>2)o="("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+(d.length>(d.length>10?7:6)?"-"+d.slice(d.length>10?7:6):"");
@@ -235,11 +246,9 @@ function enviar(){
   if(!f.cliente)return msg("Escreva o nome do cliente.",true);
   if(busca){
     f={vendedor:f.vendedor,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,data:f.data,janela:f.janela,detalhe:f.detalhe,
-       quem_busca:val("f_quem").trim(),pago:val("f_pago"),pagamento:val("f_forma")};
+       quem_busca:val("f_quem").trim()};
     f.data=S.edit?((S.lista.filter(function(x){return x.id===S.edit})[0]||{}).data||iso(new Date())):iso(new Date());f.janela="Qualquer horário";
     if(tel&&(tel.length<10||tel.length>11))return msg("Telefone inválido. Use DDD + número ou deixe vazio.",true);
-    if(!f.pago)return msg("Diga se já está pago (Sim ou Não).",true);
-    if(f.pago==="Sim"&&!f.pagamento)return msg("Escolha como foi o pagamento.",true);
   }else{
   if(tel.length<10||tel.length>11)return msg("Telefone inválido. Use DDD + número.",true);
   if(!f.bairro)return msg("Escolha o bairro.",true);
@@ -247,6 +256,11 @@ function enviar(){
   if(!f.numero)return msg("Escreva o número da casa (ou s/n se não tiver).",true);
   var bt=S.bairros[norm(f.bairro)];if(bt)f.bairro=bt.bairro;
   if(f.cep&&f.cep.replace(/\D/g,"").length!==8)return msg("CEP incompleto. Deixe vazio ou use 8 números.",true);}
+  var pg={pago:val("f_pago"),pagamento:val("f_forma"),troco:val("f_troco"),troco_para:val("f_trp").trim(),presente:val("f_pres")};
+  if((busca||f.tipo==="Entrega")&&!pg.pago)return msg("Diga se já está pago (Sim ou Não).",true);
+  if(pg.pago==="Sim"&&!pg.pagamento)return msg("Escolha como foi o pagamento.",true);
+  if(!(pg.pago==="Não"&&pg.pagamento==="Dinheiro")){pg.troco="";pg.troco_para=""}else if(pg.troco!=="Sim")pg.troco_para="";
+  Object.keys(pg).forEach(function(k){f[k]=pg[k]});
   if(f.janela==="__outro"&&!busca){
     var esp=val("f_esp");if(!esp)return msg("Digite o horário específico.",true);
     var hp=esp.split(":");if(f.data===iso(new Date())&&(+hp[0]*60+(+hp[1]))<=new Date().getHours()*60+new Date().getMinutes())return msg("Esse horário já passou.",true);
@@ -261,19 +275,22 @@ function enviar(){
   put("pedidos/"+iso(new Date())+"/"+pid,corpo).then(function(){
     b.disabled=false;
     if(edit){sairEdicao();msg("Alteração enviada! Aparece na lista em alguns segundos.",false);
-      S.pend.push({id:edit,ts:ts,ate:Date.now()+30000,edit:1,copy:{id:edit,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,endereco:f.endereco,numero:f.numero,complemento:f.complemento,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1}});
+      S.pend.push({id:edit,ts:ts,ate:Date.now()+30000,edit:1,copy:{id:edit,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,endereco:f.endereco,numero:f.numero,complemento:f.complemento,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,troco:f.troco,troco_para:f.troco_para,presente:f.presente,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1}});
       atualizaLista();return}
-    ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});document.getElementById("i_forma").textContent="";
+    ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem"].forEach(function(id){document.getElementById(id).value=""});limpaPag();
     document.getElementById("i_bairro").innerHTML="";document.getElementById("sug").innerHTML="";
     msg("Agendado! Aparece na lista em alguns segundos.",false);
     var nid="a"+pid.replace(/[^A-Za-z0-9]/g,"").slice(-9);
-    S.pend.push({id:nid,ts:ts,ate:Date.now()+30000,copy:{id:nid,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,zona:(S.bairros[norm(f.bairro)]||{}).zona,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1}});
+    S.pend.push({id:nid,ts:ts,ate:Date.now()+30000,copy:{id:nid,data:f.data,janela:f.janela,bairro:busca?"Retirada na loja":f.bairro,quem_busca:f.quem_busca,pago:f.pago,pagamento:f.pagamento,troco:f.troco,troco_para:f.troco_para,presente:f.presente,zona:(S.bairros[norm(f.bairro)]||{}).zona,tipo:f.tipo,cliente:f.cliente,telefone:f.telefone,vendedor:f.vendedor,_novo:1}});
     atualizaLista();
   }).catch(function(){b.disabled=false;msg("Não consegui enviar. Verifique a internet e tente de novo.",true)});
 }
+function limpaPag(){
+  document.getElementById("f_pago").value="";document.getElementById("f_forma").value="";document.getElementById("f_troco").value="Não";
+  document.getElementById("f_trp").value="";document.getElementById("f_pres").value="Não";window.atualizaPag()}
 function sairEdicao(){
   S.edit=null;var b=document.getElementById("b_enviar"),c=document.getElementById("b_cancel_ed");
-  ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem","f_pago","f_forma"].forEach(function(id){document.getElementById(id).value=""});
+  ["f_cliente","f_tel","f_bairro","f_end","f_num","f_comp","f_alt","f_cola","f_ref","f_cep","f_det","f_esp","f_quem"].forEach(function(id){document.getElementById(id).value=""});limpaPag();
   document.getElementById("f_tipo").dispatchEvent(new Event("change"));
   if(c)c.style.display="none";b.textContent=val("f_tipo")==="Vem buscar"?"Agendar retirada":"Agendar"}
 window.editar=function(id){
@@ -284,7 +301,7 @@ window.editar=function(id){
   var rua=x.endereco,num=x.numero,comp=x.complemento;
   if(rua&&!num){try{var rr=lerEndereco(rua,[],todasRuas());if(rr.numero){rua=rr.rua||rua;num=rr.numero;if(!comp&&rr.complemento)comp=rr.complemento}}catch(e){}}
   set("f_bairro",x.bairro);set("f_end",rua);set("f_num",num);set("f_comp",comp);set("f_ref",x.referencia);set("f_cep",x.cep);set("f_det",x.detalhe);
-  set("f_quem",x.quem_busca);set("f_pago",x.pago);document.getElementById("f_pago").dispatchEvent(new Event("change"));set("f_forma",x.pagamento);
+  set("f_quem",x.quem_busca);set("f_pago",x.pago);set("f_forma",x.pagamento);set("f_troco",x.troco||"Não");set("f_trp",x.troco_para);set("f_pres",x.presente||"Não");window.atualizaPag();
   if(x.tipo!=="Vem buscar"){
     set("f_data",x.data);document.getElementById("f_data").dispatchEvent(new Event("change"));
     var sel=document.getElementById("f_jan");sel.value=x.janela;
@@ -369,6 +386,13 @@ function lerEndereco(texto,bairrosConhecidos,ruas){
   Object.keys(r).forEach(function(k){if(!r[k])delete r[k]});
   return r}
 
+function sim(v){return String(v||"").toLowerCase().charAt(0)==="s"}
+function resumoPag(x){
+  var buscar=x.tipo==="Vem buscar",p=[],f=x.pagamento?" ("+esc(x.pagamento)+")":"";
+  if(sim(x.pago))p.push("PAGO"+f);else if(x.pago||buscar)p.push("A PAGAR na "+(buscar?"retirada":"entrega")+f);
+  if(!sim(x.pago)&&/dinheiro/i.test(x.pagamento||"")&&x.troco)p.push(sim(x.troco)?(x.troco_para?"Troco para R$ "+esc(String(x.troco_para).replace(/^r\$\s*/i,"")):"Precisa de troco"):"Sem troco");
+  if(sim(x.presente))p.push("🎁 PRESENTE");
+  return p.join(" · ")}
 function endCompleto(x){var t=String(x.endereco||"").trim();if(x.numero)t+=", "+String(x.numero).trim();if(x.complemento)t+=" - "+String(x.complemento).trim();return t}
 function limpaTel(v){var d=String(v||"").replace(/\D/g,"");if(d.length>11)d=d.replace(/^0+/,"");if(d.length>11&&d.indexOf("55")===0)d=d.slice(2);return d.slice(0,11)}
 function lojaCerta(l){l=String(l||"").trim();return(!l||/^spa[çc]o?\s*p[eé]s$/i.test(l))?"Spaço Pés":l}
@@ -377,11 +401,12 @@ function zapLink(x){
   var loja=lojaCerta(S.snap&&S.snap.loja),nome=String(x.cliente||"").trim().split(" ")[0],t;
   nome=nome?nome.charAt(0).toUpperCase()+nome.slice(1).toLowerCase():"tudo bem";
   if(x.tipo==="Vem buscar"){t="Olá, "+nome+"! Seu pedido na "+loja+" já está pronto para retirada. "+
-    (String(x.pago||"").toLowerCase().charAt(0)==="s"?"":"O pagamento será feito na retirada"+(x.pagamento?" ("+x.pagamento+")":"")+". ")+"Te esperamos! 😊"}
+    (sim(x.pago)?"":"O pagamento será feito na retirada"+(x.pagamento?" ("+x.pagamento+")":"")+". ")+"Te esperamos! 😊"}
   else{var j=String(x.janela||""),q=j==="Qualquer horário"?"durante o dia":(j.indexOf("-")<0?"às "+j:"entre "+j.replace("-"," e ")),d=brData(x.data);
     if(x.tipo==="Condicional (Levar)")t="Olá, "+nome+"! Vamos levar o seu condicional da "+loja+" no dia "+d+", "+q+". Qualquer dúvida é só chamar! 😊";
     else if(x.tipo==="Condicional (Buscar)")t="Olá, "+nome+"! Vamos buscar o seu condicional da "+loja+" no dia "+d+", "+q+". Qualquer dúvida é só chamar! 😊";
-    else t="Olá, "+nome+"! Sua "+(x.tipo==="Troca"?"troca":"entrega")+" da "+loja+" está agendada para "+d+", "+q+". Qualquer dúvida é só chamar! 😊"}
+    else t="Olá, "+nome+"! Sua "+(x.tipo==="Troca"?"troca":"entrega")+" da "+loja+" está agendada para "+d+", "+q+". "+
+      ((x.tipo==="Entrega"&&x.pago&&!sim(x.pago))?"O pagamento será feito na entrega"+(x.pagamento?" ("+x.pagamento+")":"")+". ":"")+"Qualquer dúvida é só chamar! 😊"}
   return "https://wa.me/55"+tel+"?text="+encodeURIComponent(t)}
 window.cancelar=function(id){
   var s=S.snap;if(!s||!confirm("Cancelar este agendamento?"))return;
@@ -399,7 +424,7 @@ function desenhaLista(){
     if(x.data!==dia){dia=x.data;jan="";h+='<div class="dia">'+brData(x.data)+" · "+DIAS[diaSemana(x.data)]+"</div>"}
     if(x.janela!==jan){jan=x.janela;h+='<div class="jan">'+esc((x.janela||"").replace("-"," às "))+((x.janela||"").indexOf("-")<0&&x.janela!=="Qualquer horário"?" (horário específico)":"")+"</div>"}
     h+='<div class="card" style="margin:4px 0"><div class="sub">'+esc(x.tipo)+(x.feito?" · feito":"")+'</div><b>'+esc(x.cliente||x.titulo||"")+'</b>'+
-       '<div>'+esc(x.bairro||"")+(x.zona?' <span class="tag">Região '+esc(x.zona)+'</span>':"")+(x.endereco?'<div class="sub">'+esc(endCompleto(x))+'</div>':"")+(x.tipo==="Vem buscar"?'<div class="sub">Quem busca: '+esc(x.quem_busca||"a própria cliente")+' · <b>'+(String(x.pago||"").toLowerCase().charAt(0)==="s"?"PAGO"+(x.pagamento?" ("+esc(x.pagamento)+")":""):"A PAGAR na retirada"+(x.pagamento?" ("+esc(x.pagamento)+")":""))+'</b></div>':"")+'</div>'+
+       '<div>'+esc(x.bairro||"")+(x.zona?' <span class="tag">Região '+esc(x.zona)+'</span>':"")+(x.endereco?'<div class="sub">'+esc(endCompleto(x))+'</div>':"")+(x.tipo==="Vem buscar"?'<div class="sub">Quem busca: '+esc(x.quem_busca||"a própria cliente")+'</div>':"")+(resumoPag(x)?'<div class="sub"><b>'+resumoPag(x)+'</b></div>':"")+'</div>'+
        '<div class="sub">'+esc(x.telefone||"")+(x.vendedor?" · "+esc(x.vendedor):"")+'</div>'+
        (x._novo?"":'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'+
          (x.feito?"":'<button onclick="editar(\''+esc(x.id)+'\')">Editar</button><button onclick="feito(\''+esc(x.id)+'\')">'+(x.tipo==="Vem buscar"?"Retirado":"Entregue")+'</button>')+

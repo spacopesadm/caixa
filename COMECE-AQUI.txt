@@ -186,3 +186,11 @@ VERSÃO 39 - ESCOLHER QUAIS AVISOS RECEBER (COMPUTADOR E CELULAR)
 - Caixinhas de marcar agora têm a marca azul e ficam cinza quando estão travadas.
 - Correção na página de Entregas do celular: depois de editar uma entrega, ela sumia da lista até recarregar a página. Agora aparece na hora e é trocada pela versão do caixa assim que ele publica. O mesmo vale para uma entrega nova (não pisca mais).
 - Correção: entrega antiga (endereço e número no mesmo campo) pode ser editada no celular sem digitar o número de novo. O campo "Outro nome da rua" estava repetido na página do celular: ficou um só.
+
+VERSÃO 40 - PAGAMENTO E PRESENTE NAS ENTREGAS
+- Ao cadastrar uma entrega (celular e computador) agora há: "Já está pago?" (Sim/Não), "Forma de pagamento" (Pix, cartão de débito, cartão de crédito, dinheiro, link de pagamento, outra) e "É presente?" (Sim/Não; começa em Não).
+- Dinheiro ainda não pago: aparece "Precisa de troco?" e, se sim, "Troco para quanto?" (ex.: 100). Se a forma for outra, o troco some sozinho.
+- Obrigatório informar se já está pago nas entregas e no "Vem buscar". Em condicional e troca é opcional. Entregas antigas, sem essa informação, pedem o pagamento só quando forem editadas.
+- O cupom impresso da entrega e da retirada mostra o PAGAMENTO (PAGO ou A PAGAR NA ENTREGA, forma, TROCO PARA R$ ...) e, quando for presente, a faixa "*** PRESENTE ***".
+- A lista do celular, o roteiro do dia, o aviso no celular do líder e a lista Agendados mostram "A PAGAR na entrega (Dinheiro) | Troco para R$ 100 | PRESENTE".
+- A mensagem de WhatsApp da entrega ainda não paga avisa "O pagamento será feito na entrega (forma)".

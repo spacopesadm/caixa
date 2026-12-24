@@ -15,7 +15,7 @@ FORMAS_PAGTO = ["Pix", "Cartão de débito", "Cartão de crédito", "Dinheiro", 
 LEMBRETES = ["Lembrete", "Aviso", "Atendimento", "Mandar mensagem", "Ligar", "Cobrar"]
 TIPOS_CLIENTE = ["Mandar mensagem", "Ligar", "Cobrar"]          # lembretes ligados a uma cliente (nome e telefone)
 TIPOS = TIPOS_ENTREGA + [BUSCAR, "Condicional", "Buscar condicional"] + LEMBRETES
-EXTRAS = ("cliente", "bairro", "cep", "telefone", "vendedor", "janela", "zona", "tempo", "endereco", "numero", "complemento", "referencia", "obs", "quem_busca", "pago", "pagamento")
+EXTRAS = ("cliente", "bairro", "cep", "telefone", "vendedor", "janela", "zona", "tempo", "endereco", "numero", "complemento", "referencia", "obs", "quem_busca", "pago", "pagamento", "troco", "troco_para", "presente")
 ANTES = [0, 5, 10, 15, 30, 60]
 
 
@@ -171,21 +171,50 @@ def linha_cliente(it, caixa=True):
     """Uma linha por cliente: [ ] Nome | Tipo | Bairro (Rn) | Telefone | Vendedor."""
     if it.get("tipo") == BUSCAR:
         partes = [it.get("cliente") or it.get("titulo", ""), it.get("tipo", ""), "Quem busca: %s" % (it.get("quem_busca") or "a cliente"),
-                  texto_pagamento(it), it.get("telefone", "")]
+                  resumo_pagamento(it), it.get("telefone", "")]
     else:
         partes = [it.get("cliente") or it.get("titulo", ""), it.get("tipo", ""),
-                  (it.get("bairro", "") + (" (R%s)" % it["zona"] if it.get("zona") else "")).strip(), it.get("telefone", "")]
+                  (it.get("bairro", "") + (" (R%s)" % it["zona"] if it.get("zona") else "")).strip(), it.get("telefone", ""), resumo_pagamento(it)]
     if it.get("vendedor"):
         partes.append("Vend.: %s" % it["vendedor"])
     return ("[X] " if it.get("feito") else "[ ] ") + " | ".join(p for p in partes if p)
 
 
+def e_sim(v):
+    return str(v or "").strip().lower().startswith("s")
+
+
+def e_presente(it):
+    return e_sim(it.get("presente"))
+
+
 def texto_pagamento(it):
-    """'PAGO (Pix)' ou 'A PAGAR na retirada (Pix)'."""
+    """'PAGO (Pix)' ou 'A PAGAR na retirada/entrega (Pix)'; vazio se não foi informado (itens antigos)."""
     forma = str(it.get("pagamento") or "").strip()
-    if str(it.get("pago") or "").lower().startswith("s"):
+    if e_sim(it.get("pago")):
         return "PAGO" + (" (%s)" % forma if forma else "")
-    return "A PAGAR na retirada" + (" (%s)" % forma if forma else "")
+    if not str(it.get("pago") or "").strip() and it.get("tipo") != BUSCAR:
+        return ""
+    quando = "na retirada" if it.get("tipo") == BUSCAR else "na entrega"
+    return "A PAGAR %s" % quando + (" (%s)" % forma if forma else "")
+
+
+def texto_troco(it):
+    """Só vale para dinheiro ainda não pago: 'Troco para R$ 100' ou 'Sem troco'."""
+    if e_sim(it.get("pago")) or "dinheiro" not in str(it.get("pagamento") or "").lower():
+        return ""
+    t = str(it.get("troco") or "").strip()
+    if not t:
+        return ""
+    if e_sim(t):
+        para = str(it.get("troco_para") or "").strip()
+        return "Troco para R$ %s" % re.sub(r"(?i)^r\$\s*", "", para) if para else "Precisa de troco"
+    return "Sem troco"
+
+
+def resumo_pagamento(it):
+    """Pagamento + troco + presente numa linha, para listas e roteiro."""
+    return " | ".join(p for p in (texto_pagamento(it), texto_troco(it), "PRESENTE" if e_presente(it) else "") if p)
 
 
 def endereco_completo(it):
@@ -476,10 +505,12 @@ def mensagem_whatsapp(it, loja="Spaço Pés"):
         o = "Sua troca da %s está agendada" % loja
     else:
         o = "Sua entrega da %s está agendada" % loja
-    verbo = "" if o.endswith("agendada") else " "
+    pagar = ""
+    if tipo == "Entrega" and str(it.get("pago") or "").strip() and not e_sim(it.get("pago")):
+        pagar = "O pagamento será feito na entrega%s. " % (" (%s)" % it["pagamento"] if it.get("pagamento") else "")
     if o.endswith("agendada"):
-        return "Olá, %s! %s para %s, %s. Qualquer dúvida é só chamar! 😊" % (nome, o, d, quando)
-    return "Olá, %s! %s no dia %s, %s. Qualquer dúvida é só chamar! 😊" % (nome, o, d, quando)
+        return "Olá, %s! %s para %s, %s. %sQualquer dúvida é só chamar! 😊" % (nome, o, d, quando, pagar)
+    return "Olá, %s! %s no dia %s, %s. %sQualquer dúvida é só chamar! 😊" % (nome, o, d, quando, pagar)
 
 
 def link_whatsapp(it, loja="Spaço Pés"):

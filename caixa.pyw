@@ -2638,6 +2638,31 @@ class App:
         except Exception:
             log("aprender_entrega: " + traceback.format_exc())
 
+    def campos_pagto(self, i, obrigatorio):
+        """Pagamento e presente de uma entrega/retirada: devolve (campos do item, linhas do detalhe). Valida a mesma coisa que a página do celular."""
+        def pega(k):
+            return str(i.get(k) or "").strip()
+        pago = ("Sim" if pega("pago").lower().startswith("s") else "Não") if pega("pago") else ""
+        if obrigatorio and not pago:
+            raise ValueError("falta se já está pago")
+        forma = pega("pagamento")[:60]
+        if pago == "Sim" and not forma:
+            raise ValueError("falta como foi o pagamento")
+        troco, troco_para = "", ""
+        if pago == "Não" and "dinheiro" in forma.lower():
+            troco = "Sim" if pega("troco").lower().startswith("s") else ("Não" if pega("troco") else "")
+            if troco == "Sim":
+                troco_para = pega("troco_para")[:20]
+        presente = "Sim" if pega("presente").lower().startswith("s") else "Não"
+        campos = {"pago": pago, "pagamento": forma, "troco": troco, "troco_para": troco_para, "presente": presente}
+        vis = dict(campos, tipo=i.get("tipo"))
+        linhas = []
+        if pago:
+            linhas.append("Pagamento: " + (agenda.texto_pagamento(vis) or "-") + ((" - " + agenda.texto_troco(vis)) if agenda.texto_troco(vis) else ""))
+        if presente == "Sim":
+            linhas.append("PRESENTE: embalar para presente")
+        return campos, linhas
+
     def item_entrega(self, i, iid=None):
         """Entrega / condicional / troca pedida pelo vendedor. Valida tudo de novo aqui (a página já validou, mas o celular não é de confiança)."""
         def pega(k):
@@ -2672,6 +2697,8 @@ class App:
             det.append("CEP: %s-%s" % (cep[:5], cep[5:]))
         if pega("referencia"):
             det.append("Referência: %s" % pega("referencia"))
+        pg, linhas_pg = self.campos_pagto(i, tipo == "Entrega")
+        det += linhas_pg
         if pega("detalhe"):
             det.append("Obs.: %s" % pega("detalhe"))
         det.append("Vendedor: %s - Horário: %s" % (pega("vendedor"), janela.replace("-", " às ")))
@@ -2680,7 +2707,7 @@ class App:
                           0 if janela == agenda.QUALQUER else int(self.cfg.get("entrega_antes", 15) or 0), id_=iid,
                           extra={"cliente": pega("cliente"), "bairro": nome_b, "endereco": pega("endereco"), "numero": pega("numero")[:60], "complemento": pega("complemento")[:80], "referencia": pega("referencia"),
                                  "obs": pega("detalhe"), "cep": cep, "telefone": tel_fmt, "vendedor": pega("vendedor"),
-                                 "janela": janela, "zona": b["zona"] if b else "", "tempo": b["tempo"] if b else ""})
+                                 "janela": janela, "zona": b["zona"] if b else "", "tempo": b["tempo"] if b else "", **pg})
         try:
             if pega("rua_alt"):                              # nome antigo/novo da mesma rua: vira outra entrada no cadastro (mesmo bairro e CEP)
                 self.aprender_rua(pega("rua_alt"), nome_b, cep)
@@ -2699,10 +2726,7 @@ class App:
                 raise ValueError("falta " + rot)
         data = agenda.parse_data(pega("data")) if pega("data") else today()      # sem dia marcado: vale o dia em que foi lançado
         janela = agenda.QUALQUER                                                # quem busca vem quando puder
-        pago = "Sim" if pega("pago").lower().startswith("s") else "Não"
-        forma = pega("pagamento")
-        if pago == "Sim" and not forma:
-            raise ValueError("falta como foi o pagamento")
+        pg, linhas_pg = self.campos_pagto(dict(i, tipo=agenda.BUSCAR), True)
         tel = agenda.limpa_tel(pega("telefone"))
         if tel and not (10 <= len(tel) <= 11):
             raise ValueError("telefone inválido")
@@ -2710,7 +2734,7 @@ class App:
         quem = pega("quem_busca") or "a própria cliente"
         det = ["Cliente: %s%s" % (pega("cliente"), (" - Tel: " + tel_fmt) if tel_fmt else ""),
                "Quem vem buscar: %s" % quem,
-               "Pagamento: " + agenda.texto_pagamento({"pago": pago, "pagamento": forma})]
+               ] + linhas_pg
         if pega("detalhe"):
             det.append("Obs.: %s" % pega("detalhe"))
         det.append("Vendedor: %s - Horário: %s" % (pega("vendedor"), janela.replace("-", " às ")))
@@ -2718,7 +2742,7 @@ class App:
         return agenda.criar(data, agenda.janela_inicio(janela, primeira), agenda.BUSCAR, "Vem buscar - %s (%s)" % (pega("cliente"), quem), "\n".join(det)[:800],
                             0 if janela == agenda.QUALQUER else int(self.cfg.get("entrega_antes", 15) or 0), id_=iid,
                             extra={"cliente": pega("cliente"), "bairro": "Retirada na loja", "obs": pega("detalhe"), "telefone": tel_fmt,
-                                   "vendedor": pega("vendedor"), "janela": janela, "quem_busca": quem, "pago": pago, "pagamento": forma})
+                                   "vendedor": pega("vendedor"), "janela": janela, "quem_busca": quem, **pg})
 
     def ag_imprimir(self, it):
         """Imprime o endereço da entrega na impressora térmica (Epson TM-T20x)."""
@@ -2833,7 +2857,7 @@ class App:
         corpo_completo = it["titulo"] + ("\n" + it["detalhe"] if it.get("detalhe") else "")
         # na tela do caixa só o essencial (nome e hora); o texto completo continua indo para o celular do líder
         if it.get("tipo") == agenda.BUSCAR:
-            corpo = "%s\nQuem busca: %s · %s" % (it.get("cliente") or it["titulo"], it.get("quem_busca") or "a própria cliente", agenda.texto_pagamento(it))
+            corpo = "%s\nQuem busca: %s · %s" % (it.get("cliente") or it["titulo"], it.get("quem_busca") or "a própria cliente", agenda.resumo_pagamento(it))
         elif it.get("tipo") in agenda.TIPOS_ENTREGA:
             corpo = (it.get("cliente") or it["titulo"]) + (("\n" + it["bairro"]) if it.get("bairro") else "") + (("  ·  " + it["vendedor"]) if it.get("vendedor") else "")
         else:
@@ -2988,7 +3012,8 @@ class App:
         ENT = list(agenda.TIPOS_ENTREGA)
         V = {"tipo": tk.StringVar(value=ENT[0]), "data": tk.StringVar(), "hora": tk.StringVar(value="14:00"),
              "antes": tk.StringVar(value="15"), "titulo": tk.StringVar()}
-        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "num", "comp", "ref", "alt", "cep", "jan", "esp", "quem", "pago", "forma")}
+        E = {k: tk.StringVar() for k in ("vendedor", "cliente", "tel", "bairro", "end", "num", "comp", "ref", "alt", "cep", "jan", "esp", "quem", "pago", "forma", "troco", "troco_para", "presente")}
+        E["presente"].set("Não")
         V["data"].set(agenda.data_br(today()))
         OUTRO = "Outro horário (digitar)"
         janelas = list(self.cfg.get("janelas_entrega") or []) + [agenda.QUALQUER, OUTRO]
@@ -3096,9 +3121,22 @@ class App:
         ttk.Entry(fe, textvariable=E["ref"], width=44).grid(row=15, column=0, columnspan=2, sticky="we", padx=(0, 8))
         lab(fe, "Outro nome da rua (antigo/novo, opcional)", 14, 2, 2)
         ttk.Entry(fe, textvariable=E["alt"], width=34).grid(row=15, column=2, columnspan=2, sticky="w")
-        lab(fe, "Observações", 16, 0, 3)
+        def bloco_pagto(fr, r, obrig):
+            lab(fr, "Já está pago?%s" % (" *" if obrig else ""), r, 0)
+            ttk.Combobox(fr, textvariable=E["pago"], values=["Sim", "Não"], width=10, state="readonly").grid(row=r + 1, column=0, sticky="w")
+            lab(fr, "Forma de pagamento (ou como vai pagar)", r, 1, 2)
+            ttk.Combobox(fr, textvariable=E["forma"], values=agenda.FORMAS_PAGTO, width=24).grid(row=r + 1, column=1, columnspan=2, sticky="w", padx=(0, 8))
+            lab(fr, "É presente?", r, 3)
+            ttk.Combobox(fr, textvariable=E["presente"], values=["Não", "Sim"], width=10, state="readonly").grid(row=r + 1, column=3, sticky="w")
+            lab(fr, "Precisa de troco? (só se for dinheiro)", r + 2, 0, 2)
+            ttk.Combobox(fr, textvariable=E["troco"], values=["Não", "Sim"], width=10, state="readonly").grid(row=r + 3, column=0, sticky="w")
+            lab(fr, "Troco para quanto? (R$)", r + 2, 1, 2)
+            ttk.Entry(fr, textvariable=E["troco_para"], width=14).grid(row=r + 3, column=1, sticky="w")
+
+        bloco_pagto(fe, 16, True)
+        lab(fe, "Observações", 20, 0, 3)
         obs = tk.Text(fe, height=2, width=70, font=(FONT, 10), wrap="word")
-        obs.grid(row=17, column=0, columnspan=4, sticky="we")
+        obs.grid(row=21, column=0, columnspan=4, sticky="we")
 
         # ---- preencher sozinho a partir da mensagem copiada do WhatsApp
         pbar = tk.Frame(fe, bg=BG)
@@ -3212,9 +3250,15 @@ class App:
         ttk.Combobox(fb, textvariable=E["forma"], values=agenda.FORMAS_PAGTO, width=24).grid(row=5, column=1, columnspan=2, sticky="w", padx=(0, 8))
         lab(fb, "Telefone (opcional)", 4, 3)
         ttk.Entry(fb, textvariable=E["tel"], width=18).grid(row=5, column=3, sticky="w")
-        lab(fb, "Observações", 6, 0, 3)
+        lab(fb, "Precisa de troco? (só se for dinheiro)", 6, 0, 2)
+        ttk.Combobox(fb, textvariable=E["troco"], values=["Não", "Sim"], width=10, state="readonly").grid(row=7, column=0, sticky="w")
+        lab(fb, "Troco para quanto? (R$)", 6, 1, 2)
+        ttk.Entry(fb, textvariable=E["troco_para"], width=14).grid(row=7, column=1, sticky="w")
+        lab(fb, "É presente?", 6, 3)
+        ttk.Combobox(fb, textvariable=E["presente"], values=["Não", "Sim"], width=10, state="readonly").grid(row=7, column=3, sticky="w")
+        lab(fb, "Observações", 8, 0, 3)
         obs2 = tk.Text(fb, height=2, width=70, font=(FONT, 10), wrap="word")
-        obs2.grid(row=7, column=0, columnspan=4, sticky="we")
+        obs2.grid(row=9, column=0, columnspan=4, sticky="we")
 
         # ---- formulário de lembrete / aviso / atendimento
         fg = tk.Frame(f, bg=BG)
@@ -3395,7 +3439,7 @@ class App:
                     atras = it["data"] < hoje or (it["data"] == hoje and agenda.prazo(it) < agora)
                     tag = "atrasado" if atras else ("entrega" if it.get("janela") else "")
                 tv.insert("", "end", iid=it["id"], tags=(tag,) if tag else (),
-                          values=("☑" if it.get("feito") else "☐", quando_txt(it), it["tipo"], it.get("cliente") or it["titulo"], ("Na loja · " + agenda.texto_pagamento(it)) if it.get("tipo") == agenda.BUSCAR else it.get("bairro", ""),
+                          values=("☑" if it.get("feito") else "☐", quando_txt(it), it["tipo"], it.get("cliente") or it["titulo"], ("Na loja · " + agenda.resumo_pagamento(it)) if it.get("tipo") == agenda.BUSCAR else it.get("bairro", ""),
                                   it.get("telefone", ""), it.get("vendedor", "")))
             resumo.configure(text="%d a fazer · %d feitos" % (pend, feitos))
         filtro.trace_add("write", lambda *_: recarregar_lista())
@@ -3477,7 +3521,7 @@ class App:
                     rtx.tag_bind(tg, "<Leave>", lambda _e: rtx.configure(cursor="arrow"))
                     ft = ("f",) if it.get("feito") else ()
                     rtx.insert("end", it.get("cliente") or it.get("titulo", ""), ("n",) + ft)
-                    resto = "   %s · %s%s%s" % (it.get("tipo", ""), ("quem busca: %s · %s" % (it.get("quem_busca") or "a cliente", agenda.texto_pagamento(it))) if it.get("tipo") == agenda.BUSCAR else (it.get("bairro", "") + (" (R%s)" % it["zona"] if it.get("zona") else "")),
+                    resto = "   %s · %s%s%s" % (it.get("tipo", ""), ("quem busca: %s · %s" % (it.get("quem_busca") or "a cliente", agenda.resumo_pagamento(it))) if it.get("tipo") == agenda.BUSCAR else (it.get("bairro", "") + (" (R%s)" % it["zona"] if it.get("zona") else "") + (("  ·  " + agenda.resumo_pagamento(it)) if agenda.resumo_pagamento(it) else "")),
                                                 ("  ·  " + it["telefone"]) if it.get("telefone") else "", ("  ·  " + it["vendedor"]) if it.get("vendedor") else "")
                     rtx.insert("end", resto + "\n", ("m",) + ft)
                     end = agenda.linha_endereco(it)
@@ -3504,6 +3548,7 @@ class App:
             for k in E:
                 E[k].set("")
             E["vendedor"].set(vend)                 # mantém o vendedor para o próximo cadastro
+            E["presente"].set("Não")
             E["jan"].set(janelas[0])
             jan_mudou()
             cb_vend.configure(values=self.lista_vendedores())
@@ -3519,6 +3564,7 @@ class App:
                 if V["tipo"].get() == agenda.BUSCAR:
                     pedido = {"tipo": agenda.BUSCAR, "vendedor": E["vendedor"].get(), "cliente": E["cliente"].get(), "telefone": E["tel"].get(),
                               "quem_busca": E["quem"].get(), "pago": E["pago"].get(), "pagamento": E["forma"].get(),
+                              "troco": E["troco"].get(), "troco_para": E["troco_para"].get(), "presente": E["presente"].get(),
                               "data": (V["data"].get() if edit["id"] else ""), "janela": agenda.QUALQUER, "detalhe": obs2.get("1.0", "end").strip()}
                     try:
                         novo = self.item_busca(pedido, edit["id"])
@@ -3539,7 +3585,8 @@ class App:
                         raise ValueError("Preencha o número da casa (ou s/n se não tiver).")
                     pedido = {"tipo": V["tipo"].get(), "vendedor": E["vendedor"].get(), "cliente": E["cliente"].get(), "telefone": E["tel"].get(),
                               "bairro": E["bairro"].get(), "endereco": E["end"].get(), "numero": E["num"].get(), "complemento": E["comp"].get(), "rua_alt": E["alt"].get(), "referencia": E["ref"].get(), "cep": E["cep"].get(),
-                              "data": V["data"].get(), "janela": jan, "detalhe": obs.get("1.0", "end").strip()}
+                              "data": V["data"].get(), "janela": jan, "detalhe": obs.get("1.0", "end").strip(),
+                              "pago": E["pago"].get(), "pagamento": E["forma"].get(), "troco": E["troco"].get(), "troco_para": E["troco_para"].get(), "presente": E["presente"].get()}
                     try:
                         novo = self.item_entrega(pedido, edit["id"])
                     except ValueError as ex:
@@ -3606,6 +3653,9 @@ class App:
                 E["quem"].set(it.get("quem_busca", ""))
                 E["pago"].set(it.get("pago", ""))
                 E["forma"].set(it.get("pagamento", ""))
+                E["troco"].set(it.get("troco", ""))
+                E["troco_para"].set(it.get("troco_para", ""))
+                E["presente"].set(it.get("presente") or "Não")
                 obs2.insert("1.0", it.get("obs", ""))
                 j = it.get("janela") or ""
                 if j in janelas:
@@ -3624,6 +3674,11 @@ class App:
                 E["comp"].set(it.get("complemento", ""))
                 E["ref"].set(it.get("referencia", ""))
                 E["cep"].set(it.get("cep", ""))
+                E["pago"].set(it.get("pago", ""))
+                E["forma"].set(it.get("pagamento", ""))
+                E["troco"].set(it.get("troco", ""))
+                E["troco_para"].set(it.get("troco_para", ""))
+                E["presente"].set(it.get("presente") or "Não")
                 obs.insert("1.0", it.get("obs", ""))
                 j = it.get("janela") or ""
                 if j in janelas:
