@@ -3007,7 +3007,9 @@ class App:
         self.ag_win = w
         w.title("Agenda")
         w.configure(bg=BG)
-        w.geometry("+%d+%d" % (max(20, self.root.winfo_screenwidth() // 2 - 400), 60))
+        sw_, sh_ = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        gw_, gh_ = min(1040, sw_ - 60), min(780, sh_ - 110)
+        w.geometry("%dx%d+%d+%d" % (gw_, gh_, max(10, (sw_ - gw_) // 2), 20))
         edit = {"id": None}
         ENT = list(agenda.TIPOS_ENTREGA)
         V = {"tipo": tk.StringVar(value=ENT[0]), "data": tk.StringVar(), "hora": tk.StringVar(value="14:00"),
@@ -3018,7 +3020,7 @@ class App:
         OUTRO = "Outro horário (digitar)"
         janelas = list(self.cfg.get("janelas_entrega") or []) + [agenda.QUALQUER, OUTRO]
         E["jan"].set(janelas[0])
-        w.minsize(920, 600)
+        w.minsize(860, 520)
         c1_, c2_, dg_ = tema.cores(self.cfg)
         mid_ = tema.cor_media(self.cfg)
         tema.estilo_ttk(w)
@@ -3064,8 +3066,22 @@ class App:
         nb.add(tab_a, text="  Agendar  ")
         nb.add(tab_l, text="  Agendados  ")
         nb.add(tab_r, text="  Roteiro do dia  ")
-        f = tk.Frame(tab_a, bg=BG)
-        f.pack(fill="x", padx=16, pady=(14, 6))
+        acoes = tk.Frame(tab_a, bg=BG)                                  # Adicionar / Limpar / avisos: sempre visíveis, fora da rolagem
+        acoes.pack(side="bottom", fill="x", padx=16, pady=(4, 8))
+        sb_a = ttk.Scrollbar(tab_a, orient="vertical")
+        sb_a.pack(side="right", fill="y", pady=(4, 0))
+        cv_a = tk.Canvas(tab_a, bg=BG, highlightthickness=0, yscrollcommand=sb_a.set)
+        cv_a.pack(side="left", fill="both", expand=True)
+        sb_a.configure(command=cv_a.yview)
+        f = tk.Frame(cv_a, bg=BG)
+        jf_ = cv_a.create_window(16, 12, window=f, anchor="nw")
+
+        def f_mudou(_e=None):
+            cv_a.configure(scrollregion=(0, 0, 1, f.winfo_reqheight() + 24))
+            if f.winfo_reqheight() + 24 <= cv_a.winfo_height():
+                cv_a.yview_moveto(0)
+        f.bind("<Configure>", f_mudou)
+        cv_a.bind("<Configure>", lambda e: (cv_a.itemconfigure(jf_, width=max(200, e.width - 32)), f_mudou()))
         LEMB = list(agenda.LEMBRETES)
         PAGINA_E = ENT + [agenda.BUSCAR]
         pag = {"v": "e"}
@@ -3080,7 +3096,7 @@ class App:
         cb_tipo.grid(row=2, column=0, sticky="w")
 
         def lab(par, txt, r, c, span=1):
-            tk.Label(par, text=txt, font=(FONT, 9), bg=BG, fg=GREY).grid(row=r, column=c, columnspan=span, sticky="w", padx=(0, 8), pady=(8, 0))
+            tk.Label(par, text=txt, font=(FONT, 9), bg=BG, fg=GREY).grid(row=r, column=c, columnspan=span, sticky="w", padx=(0, 8), pady=(6, 0))
 
         # ---- formulário de ENTREGA / CONDICIONAL / TROCA (igual ao do site dos vendedores)
         fe = tk.Frame(f, bg=BG)
@@ -3104,7 +3120,7 @@ class App:
         ent_b.grid(row=7, column=0, columnspan=2, sticky="w")
         binfo = tk.Label(fe, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left")
         binfo.grid(row=7, column=2, columnspan=2, sticky="w")
-        sug = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none")
+        sug = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none", relief="flat", highlightthickness=1, highlightbackground="#CBD3DE", selectbackground=BLUE, selectforeground="#FFFFFF", bg="#FFFFFF", fg=INK)
         lab(fe, "Endereço * (só a rua)", 9, 0, 2)
         ent_rua = ttk.Entry(fe, textvariable=E["end"], width=44)
         ent_rua.grid(row=10, column=0, columnspan=2, sticky="we", padx=(0, 8))
@@ -3112,7 +3128,8 @@ class App:
         ttk.Entry(fe, textvariable=E["num"], width=34).grid(row=10, column=2, columnspan=2, sticky="w")
         rinfo = tk.Label(fe, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=300)
         rinfo.grid(row=11, column=2, columnspan=2, sticky="w")
-        sug_r = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none")
+        rinfo.grid_remove()
+        sug_r = tk.Listbox(fe, height=0, font=(FONT, 10), exportselection=False, activestyle="none", relief="flat", highlightthickness=1, highlightbackground="#CBD3DE", selectbackground=BLUE, selectforeground="#FFFFFF", bg="#FFFFFF", fg=INK)
         lab(fe, "Complemento (bloco, apartamento, casa...)", 12, 0, 2)
         ttk.Entry(fe, textvariable=E["comp"], width=44).grid(row=13, column=0, columnspan=2, sticky="we", padx=(0, 8))
         lab(fe, "CEP (opcional)", 12, 2)
@@ -3121,26 +3138,48 @@ class App:
         ttk.Entry(fe, textvariable=E["ref"], width=44).grid(row=15, column=0, columnspan=2, sticky="we", padx=(0, 8))
         lab(fe, "Outro nome da rua (antigo/novo, opcional)", 14, 2, 2)
         ttk.Entry(fe, textvariable=E["alt"], width=34).grid(row=15, column=2, columnspan=2, sticky="w")
-        def bloco_pagto(fr, r, obrig):
+        trocos = []                                                     # (rótulo, caixa) do troco de cada formulário
+
+        def atualiza_troco(*_a):
+            dinheiro = E["pago"].get() == "Não" and "dinheiro" in E["forma"].get().lower()
+            if dinheiro and not E["troco"].get():
+                E["troco"].set("Não")
+            for l1, c1, l2, e2 in trocos:
+                if dinheiro:
+                    l1.grid(); c1.grid()
+                    if E["troco"].get() == "Sim":
+                        l2.grid(); e2.grid()
+                    else:
+                        l2.grid_remove(); e2.grid_remove()
+                else:
+                    for x in (l1, c1, l2, e2):
+                        x.grid_remove()
+
+        def bloco_pagto(fr, r, obrig, tel=False):
             lab(fr, "Já está pago?%s" % (" *" if obrig else ""), r, 0)
-            ttk.Combobox(fr, textvariable=E["pago"], values=["Sim", "Não"], width=10, state="readonly").grid(row=r + 1, column=0, sticky="w")
-            lab(fr, "Forma de pagamento (ou como vai pagar)", r, 1, 2)
-            ttk.Combobox(fr, textvariable=E["forma"], values=agenda.FORMAS_PAGTO, width=24).grid(row=r + 1, column=1, columnspan=2, sticky="w", padx=(0, 8))
-            lab(fr, "É presente?", r, 3)
-            ttk.Combobox(fr, textvariable=E["presente"], values=["Não", "Sim"], width=10, state="readonly").grid(row=r + 1, column=3, sticky="w")
-            lab(fr, "Precisa de troco? (só se for dinheiro)", r + 2, 0, 2)
-            ttk.Combobox(fr, textvariable=E["troco"], values=["Não", "Sim"], width=10, state="readonly").grid(row=r + 3, column=0, sticky="w")
-            lab(fr, "Troco para quanto? (R$)", r + 2, 1, 2)
-            ttk.Entry(fr, textvariable=E["troco_para"], width=14).grid(row=r + 3, column=1, sticky="w")
+            ttk.Combobox(fr, textvariable=E["pago"], values=["Sim", "Não"], width=10, state="readonly").grid(row=r + 1, column=0, sticky="w", padx=(0, 8))
+            lab(fr, "Forma de pagamento (ou como vai pagar)", r, 1)
+            ttk.Combobox(fr, textvariable=E["forma"], values=agenda.FORMAS_PAGTO, width=24).grid(row=r + 1, column=1, sticky="w", padx=(0, 8))
+            lab(fr, "É presente?", r, 2)
+            ttk.Combobox(fr, textvariable=E["presente"], values=["Não", "Sim"], width=10, state="readonly").grid(row=r + 1, column=2, sticky="w")
+            l1 = tk.Label(fr, text="Precisa de troco?", font=(FONT, 9), bg=BG, fg=GREY)
+            l1.grid(row=r + 2, column=0, sticky="w", pady=(8, 0))
+            c1 = ttk.Combobox(fr, textvariable=E["troco"], values=["Não", "Sim"], width=10, state="readonly")
+            c1.grid(row=r + 3, column=0, sticky="w", padx=(0, 8))
+            l2 = tk.Label(fr, text="Troco para quanto? (R$)", font=(FONT, 9), bg=BG, fg=GREY)
+            l2.grid(row=r + 2, column=1, sticky="w", pady=(8, 0))
+            e2 = ttk.Entry(fr, textvariable=E["troco_para"], width=14)
+            e2.grid(row=r + 3, column=1, sticky="w", padx=(0, 8))
+            trocos.append((l1, c1, l2, e2))
 
         bloco_pagto(fe, 16, True)
         lab(fe, "Observações", 20, 0, 3)
-        obs = tk.Text(fe, height=2, width=70, font=(FONT, 10), wrap="word")
+        obs = tk.Text(fe, height=2, width=70, font=(FONT, 10), wrap="word", relief="flat", highlightthickness=1, highlightbackground="#CBD3DE", highlightcolor=BLUE)
         obs.grid(row=21, column=0, columnspan=4, sticky="we")
 
         # ---- preencher sozinho a partir da mensagem copiada do WhatsApp
-        pbar = tk.Frame(fe, bg=BG)
-        pbar.grid(row=0, column=0, columnspan=4, sticky="we", pady=(0, 2))
+        pbar = tk.Frame(f, bg=BG)                                       # ao lado do "O que é": só aparece nas entregas
+        pbar.grid(row=2, column=1, columnspan=5, sticky="w", padx=(14, 0))
         pinfo = tk.Label(pbar, text="Copiou a mensagem do cliente no WhatsApp? Clique ao lado e o endereço é separado sozinho.", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=560)
 
         def aplicar_texto(txt):
@@ -3217,8 +3256,10 @@ class App:
                 sug_r.grid_remove()
             if len(t) >= 3 and not ach:
                 rinfo.configure(text="Rua fora da lista: ao salvar ela fica cadastrada para as próximas vezes.", fg=GREY)
+                rinfo.grid()
             else:
                 rinfo.configure(text="")
+                rinfo.grid_remove()
 
         def escolher_rua(_e=None):
             sel = sug_r.curselection()
@@ -3243,21 +3284,11 @@ class App:
         ttk.Entry(fb, textvariable=E["cliente"], width=34).grid(row=3, column=0, columnspan=2, sticky="w")
         lab(fb, "Quem vem pegar (vazio = a própria cliente)", 2, 2, 2)
         ttk.Entry(fb, textvariable=E["quem"], width=30).grid(row=3, column=2, columnspan=2, sticky="w")
-        lab(fb, "Já está pago? *", 4, 0)
-        cb_pago = ttk.Combobox(fb, textvariable=E["pago"], values=["Sim", "Não"], width=10, state="readonly")
-        cb_pago.grid(row=5, column=0, sticky="w")
-        lab(fb, "Como foi o pagamento? (ou como vai pagar)", 4, 1, 2)
-        ttk.Combobox(fb, textvariable=E["forma"], values=agenda.FORMAS_PAGTO, width=24).grid(row=5, column=1, columnspan=2, sticky="w", padx=(0, 8))
+        bloco_pagto(fb, 4, True)
         lab(fb, "Telefone (opcional)", 4, 3)
         ttk.Entry(fb, textvariable=E["tel"], width=18).grid(row=5, column=3, sticky="w")
-        lab(fb, "Precisa de troco? (só se for dinheiro)", 6, 0, 2)
-        ttk.Combobox(fb, textvariable=E["troco"], values=["Não", "Sim"], width=10, state="readonly").grid(row=7, column=0, sticky="w")
-        lab(fb, "Troco para quanto? (R$)", 6, 1, 2)
-        ttk.Entry(fb, textvariable=E["troco_para"], width=14).grid(row=7, column=1, sticky="w")
-        lab(fb, "É presente?", 6, 3)
-        ttk.Combobox(fb, textvariable=E["presente"], values=["Não", "Sim"], width=10, state="readonly").grid(row=7, column=3, sticky="w")
         lab(fb, "Observações", 8, 0, 3)
-        obs2 = tk.Text(fb, height=2, width=70, font=(FONT, 10), wrap="word")
+        obs2 = tk.Text(fb, height=2, width=70, font=(FONT, 10), wrap="word", relief="flat", highlightthickness=1, highlightbackground="#CBD3DE", highlightcolor=BLUE)
         obs2.grid(row=9, column=0, columnspan=4, sticky="we")
 
         # ---- formulário de lembrete / aviso / atendimento
@@ -3281,15 +3312,19 @@ class App:
         dica = tk.Label(fg, text="", font=(FONT, 9), bg=BG, fg=GREY, anchor="w", justify="left", wraplength=620)
         dica.grid(row=8, column=0, columnspan=3, sticky="w")
 
-        bar = tk.Frame(f, bg=BG)
-        bar.grid(row=4, column=0, columnspan=6, sticky="w", pady=(8, 0))
-        msg = tk.Label(f, text="", font=(FONT, 9), bg=BG, fg=RED, anchor="w", justify="left", wraplength=640)
-        msg.grid(row=5, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        bar = tk.Frame(acoes, bg=BG)
+        bar.pack(side="left")
+        msg = tk.Label(acoes, text="", font=(FONT, 9, "bold"), bg=BG, fg=RED, anchor="w", justify="left", wraplength=560)
+        msg.pack(side="left", padx=(14, 0))
 
         def mostrar_form(_e=None):
             for fr in (fe, fb, fg):
                 fr.grid_remove()
             t = V["tipo"].get()
+            if t in ENT:
+                pbar.grid()
+            else:
+                pbar.grid_remove()
             if t == agenda.BUSCAR:
                 fb.grid(row=3, column=0, columnspan=6, sticky="w")
             elif t in ENT:
@@ -3716,6 +3751,39 @@ class App:
                     limpar_form()
                 recarregar()
         tv.bind("<Double-1>", lambda e: clique(e) or editar(e))      # 2 cliques na caixinha = marca/desmarca; no resto da linha = editar
+        for v_ in (E["pago"], E["forma"], E["troco"]):
+            v_.trace_add("write", atualiza_troco)
+        atualiza_troco()
+
+        # ---- rolagem: roda do mouse em qualquer campo do formulário, e Tab leva o campo para dentro da vista
+        def rolar(e):
+            if f.winfo_reqheight() + 24 > cv_a.winfo_height():
+                cv_a.yview_scroll((int(-e.delta / 120) or (-1 if e.delta > 0 else 1)) * 3, "units")
+            return "break"
+
+        def foco_visivel(e):
+            try:
+                wd = e.widget
+                topo = wd.winfo_rooty() - f.winfo_rooty() + 12
+                alt = wd.winfo_height()
+                vis0 = cv_a.canvasy(0)
+                vis1 = vis0 + cv_a.winfo_height()
+                tot = max(1, f.winfo_reqheight() + 24)
+                if topo < vis0 + 4:
+                    cv_a.yview_moveto(max(0, (topo - 30) / tot))
+                elif topo + alt > vis1 - 4:
+                    cv_a.yview_moveto(min(1, (topo + alt + 30 - cv_a.winfo_height()) / tot))
+            except Exception:
+                pass
+        w.bind_class("AgRola", "<MouseWheel>", rolar)
+        w.bind_class("AgRola", "<FocusIn>", foco_visivel, add="+")
+
+        def marca_rolagem(par):
+            for ch in par.winfo_children():
+                ch.bindtags(("AgRola",) + tuple(ch.bindtags()))
+                marca_rolagem(ch)
+        marca_rolagem(f)
+        cv_a.bindtags(("AgRola",) + tuple(cv_a.bindtags()))
         btn_add = Btn(bar, text="Adicionar", command=adicionar, bg=BLUE, fg="#FFFFFF", relief="flat", font=(FONT, 10, "bold"), padx=16, pady=4, cursor="hand2")
         btn_add.pack(side="left")
         Btn(bar, text="Limpar", command=limpar_form, relief="flat", font=(FONT, 10), padx=10, pady=4, cursor="hand2").pack(side="left", padx=8)

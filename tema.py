@@ -454,6 +454,9 @@ def estilo_ttk(w):
         style.map("TButton", background=[("active", "#DCE4F0"), ("pressed", "#CFD9E8")])
         for est in ("TEntry", "TSpinbox", "TCombobox"):
             style.configure(est, fieldbackground=BRANCO, bordercolor="#CBD3DE", lightcolor="#CBD3DE", darkcolor="#CBD3DE", padding=4)
+        style.map("TCombobox", fieldbackground=[("readonly", BRANCO), ("disabled", "#F1F4F8")], foreground=[("disabled", "#9AA3B0")],
+                  selectbackground=[("readonly", BRANCO)], selectforeground=[("readonly", TINTA)], bordercolor=[("focus", AZUL)], lightcolor=[("focus", AZUL)], darkcolor=[("focus", AZUL)])
+        style.map("TEntry", bordercolor=[("focus", AZUL)], lightcolor=[("focus", AZUL)], darkcolor=[("focus", AZUL)], fieldbackground=[("disabled", "#F1F4F8")])
         style.configure("Vertical.TScrollbar", background="#D5DCE8", troughcolor=SUAVE, bordercolor=SUAVE, arrowcolor="#5B6878", relief="flat")
     except Exception:
         pass

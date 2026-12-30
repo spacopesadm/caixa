@@ -194,3 +194,11 @@ VERSÃO 40 - PAGAMENTO E PRESENTE NAS ENTREGAS
 - O cupom impresso da entrega e da retirada mostra o PAGAMENTO (PAGO ou A PAGAR NA ENTREGA, forma, TROCO PARA R$ ...) e, quando for presente, a faixa "*** PRESENTE ***".
 - A lista do celular, o roteiro do dia, o aviso no celular do líder e a lista Agendados mostram "A PAGAR na entrega (Dinheiro) | Troco para R$ 100 | PRESENTE".
 - A mensagem de WhatsApp da entrega ainda não paga avisa "O pagamento será feito na entrega (forma)".
+
+VERSÃO 41 - TELA DE AGENDAR MAIS LIMPA E COM ROLAGEM
+- A tela Agendar (computador) agora rola: roda do mouse sobre qualquer campo, barra do lado direito, e o Tab leva o campo para dentro da vista. A roda do mouse sobre uma caixa de escolha não troca mais o valor sem querer.
+- Os botões Adicionar e Limpar e a mensagem de resultado ficam fixos embaixo, sempre visíveis, mesmo com o formulário comprido.
+- A janela da Agenda abre maior (até 1040x780, ajustada à tela).
+- O botão "Colar mensagem do WhatsApp" ficou ao lado de "O que é".
+- Pagamento em uma linha só (já está pago, forma, é presente). "Precisa de troco?" só aparece quando for dinheiro ainda não pago, e "Troco para quanto?" só quando precisa de troco. Vale também para "Vem buscar".
+- Caixas de escolha fixas agora são brancas (antes cinza), com borda azul no campo em uso; lista de sugestões de bairro e rua e o campo Observações com borda suave.
