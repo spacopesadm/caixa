@@ -1750,6 +1750,16 @@ class App:
             self.pend.clear()
             self.apply_day()
             self.save()
+            try:
+                if getattr(self, "win", None) is not None and self.win.winfo_exists():
+                    vis = self.win.state() != "withdrawn"
+                    self.win.destroy()
+                    self.win = None
+                    self.open_window()
+                    if not vis and self.win is not None:
+                        self.win.withdraw()
+            except Exception:
+                log("recriar janela: " + traceback.format_exc())
         try:
             self.tick_agenda()
         except Exception:
@@ -1788,8 +1798,8 @@ class App:
                     self.add_pending("cx%d" % h, "Caixa", txt, "cx", h, min(h * 60 + 90, p[1]))
         # lembretes fixos (maquininha etc.)
         for lid, mn, nome, texto, curto in lembretes_cfg(self.cfg):
-            if ph in ("am", "pm") and mn <= m < mn + 90 and not self.state["lem"].get(lid) and self.once(lid):
-                self.add_pending(lid, curto, texto, "lem", lid, min(mn + 90, p[1] + 30))
+            if ph in ("am", "lunch", "pm", "end") and mn <= m < mn + 90 and not self.state["lem"].get(lid) and self.once(lid):
+                self.add_pending(lid, curto, texto, "lem", lid, max(min(mn + 90, p[1] + 30), mn + 45))
         # conferências vencidas: uma de cada vez, com intervalo entre elas
         if ph == "pm" and time.time() >= self.conf_gate_until \
                 and not any(k.startswith("conf-") for k in self.pend):
@@ -4168,7 +4178,7 @@ class App:
         topc = tk.Canvas(w, bg=solido, highlightthickness=0, height=10)
         topc.pack(side="top", fill="x")
         g1 = topc.create_image(0, 0, anchor="nw", tags=("fundo",))
-        ptop = tema.Colunas(topc, (27, 46, 27), sombra=sombra, borda=borda, margem=14, gap=8, topo=6, pad=8, raio=14,
+        ptop = tema.Colunas(topc, (27, 46, 27), sombra=sombra, borda=borda, margem=12, gap=6, topo=4, pad=6, raio=12,
                             ao_medir=lambda y: topc.configure(height=y) if int(topc.cget("height")) != y else None)
 
         # cartão 1 (escuro): relógio, fase, funcionário e botão de pausa
@@ -4176,7 +4186,7 @@ class App:
         ptop.add(c_rel, INK)
         W["date"] = tk.Label(c_rel, text="", font=(FONT, 9), bg=INK, fg="#AEB8C6", anchor="w", wraplength=165, justify="left")
         W["date"].pack(fill="x")
-        W["clock"] = tk.Label(c_rel, text="", font=(FONT, 30, "bold"), bg=INK, fg="#FFFFFF", anchor="w")
+        W["clock"] = tk.Label(c_rel, text="", font=(FONT, 24, "bold"), bg=INK, fg="#FFFFFF", anchor="w")
         W["clock"].pack(fill="x")
         W["phase"] = tk.Label(c_rel, text="", font=(FONT, 10, "bold"), bg=INK, fg="#FFD0E3", anchor="w")
         W["phase"].pack(fill="x")
@@ -4241,7 +4251,7 @@ class App:
 
         def medido(y):
             cv.configure(scrollregion=(0, 0, max(1, cv.winfo_width()), y))
-        pila = tema.Pilha(cv, ao_medir=medido, gap=8, margem=14, pad=7, raio=14, **estilo)
+        pila = tema.Pilha(cv, ao_medir=medido, gap=5, margem=12, pad=5, raio=12, **estilo)
         imgs = {}
 
         def pintar():
@@ -4317,8 +4327,8 @@ class App:
             f, corpo = cartao(cv)
             pila.add(f)
             hdr = tk.Frame(corpo, bg=PAPER)
-            hdr.pack(fill="x", padx=4, pady=(0, 3))
-            tk.Label(hdr, text=title, font=(FONT, 11, "bold"), bg=PAPER, fg=INK).pack(side="left")
+            hdr.pack(fill="x", padx=4, pady=(0, 1))
+            tk.Label(hdr, text=title, font=(FONT, 10, "bold"), bg=PAPER, fg=INK).pack(side="left")
             lh = tk.Label(hdr, text=hours, font=(FONT, 9), bg=SOFT, fg=GREY, padx=9, pady=1)
             lh.pack(side="left", padx=10)
             if chave:
@@ -4332,7 +4342,7 @@ class App:
         grade.columnconfigure(1, weight=1, uniform="ac")
         for n_, (iid, name) in enumerate(self.cfg["ao_chegar"]):
             var = tk.BooleanVar(value=bool(self.state["am"].get(iid)))
-            tema.Marca(grade, text=name, variable=var, font=(FONT, 10), fundo=PAPER, fg=INK, cor=GREEN, alt=24,
+            tema.Marca(grade, text=name, variable=var, font=(FONT, 10), fundo=PAPER, fg=INK, cor=GREEN, alt=20,
                        command=lambda i=iid, v=var: self.set_am(i, v.get())).grid(row=n_ // 2, column=n_ % 2, sticky="we", padx=2)
             W["am"][iid] = var
 
@@ -4379,13 +4389,13 @@ class App:
             fl = section("Lembretes", "maquininha e outros", ROXO)
             for lid, mn, nome, texto, curto in lems:
                 row = tk.Frame(fl, bg=PAPER)
-                row.pack(fill="x", padx=4, pady=2)
+                row.pack(fill="x", padx=4, pady=1)
                 l1 = tk.Frame(row, bg=PAPER)
                 l1.pack(side="left", fill="x", expand=True)
                 tk.Label(l1, text=nome, font=(FONT, 10, "bold"), bg=PAPER, fg=INK, anchor="w").pack(side="left")
                 st = tk.Label(l1, text="", font=(FONT, 8), bg=PAPER, fg=GREY, anchor="w")
                 st.pack(side="left", padx=(8, 0))
-                bt = botao(row, "Feito", lambda i=lid: self.set_lem(i), "azul", font=(FONT, 9, "bold"), padx=12, pady=3, raio=10)
+                bt = botao(row, "Feito", lambda i=lid: self.set_lem(i), "azul", font=(FONT, 9, "bold"), padx=10, pady=1, raio=9)
                 bt.pack(side="right")
                 W["lem"][lid] = st
                 W["lem_btn"][lid] = bt
@@ -4469,6 +4479,12 @@ class App:
             self.after_done("cx", h)
 
     def set_lem(self, lid):
+        if not self.state["lem"].get(lid):
+            for i, mn, nome, *_ in lembretes_cfg(self.cfg):
+                agora = dt.datetime.now()
+                if i == lid and mn > agora.hour * 60 + agora.minute:
+                    self.show("Ainda não é a hora", "%s só pode ser marcado a partir das %02d:%02d." % (nome.split(" (")[0], mn // 60, mn % 60), "tag", 6000, True)
+                    return
         if self.state["lem"].get(lid):
             self.unrecord("lem", lid)
             self.state["lem"][lid] = 0
@@ -4537,7 +4553,7 @@ class App:
                         self.ag_gravar(dict(it, feito=0))
                     self.ag_atualizar_janela()
                 tema.Marca(fr, text="%s  %s" % (quando, nome), variable=var, font=(FONT, 10), fundo=PAPER, fg=INK,
-                           cor=GREEN, alt=25, command=alterna).pack(fill="x")
+                           cor=GREEN, alt=22, command=alterna).pack(fill="x")
             if len(todos) > 4:
                 tk.Label(fr, text="+ %d na Agenda" % (len(todos) - 4), font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w").pack(fill="x")
         except Exception:
@@ -4634,12 +4650,15 @@ class App:
             if ts:
                 lbl.config(text="feito às %s" % hm(ts), fg=GREEN)
                 bt.config(text="Desfazer", bg="#E9EDF2", fg=GREY)
-            elif m >= mn and ph in ("am", "pm", "end"):
+            elif m >= mn and ph in ("am", "lunch", "pm", "end"):
                 lbl.config(text="pendente desde %02d:%02d" % (mn // 60, mn % 60), fg="#B25E00")
                 bt.config(text="Feito", bg=BLUE, fg="#FFFFFF")
-            else:
+            elif m >= mn:
                 lbl.config(text="às %02d:%02d" % (mn // 60, mn % 60), fg=GREY)
                 bt.config(text="Feito", bg=BLUE, fg="#FFFFFF")
+            else:
+                lbl.config(text="libera às %02d:%02d" % (mn // 60, mn % 60), fg=GREY)
+                bt.config(text="Feito", bg="#E9EDF2", fg="#9AA5B4")
         done, total = self.counts()
         W["prog"].config(text="%d de %d tarefas do dia" % (done, total))
         try:

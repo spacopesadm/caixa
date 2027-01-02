@@ -192,6 +192,34 @@ def abrir(app):
     V = {}
 
     grupos = {}
+    abas = []
+
+    def roda(e):
+        # uma única rolagem para a janela toda: rola a aba visível, mesmo com o mouse sobre campos
+        try:
+            d = getattr(e, "delta", 0)
+            wd = e.widget
+            if isinstance(wd, tk.Text) and wd.yview() != (0.0, 1.0):
+                return None  # caixa de texto com rolagem própria
+            for ext, cv in abas:
+                if ext.winfo_ismapped():
+                    bb = cv.bbox("all")
+                    if bb and bb[3] > cv.winfo_height():
+                        passo = -1 * (d // 120) if d else (1 if getattr(e, "num", 0) == 5 else -1)
+                        cv.yview_scroll(passo, "units")
+                    break
+        except Exception:
+            pass
+        return "break"
+
+    w.bind_class("CfgRola", "<MouseWheel>", roda)
+    w.bind("<MouseWheel>", roda)
+
+    def liga_rolagem(pai):
+        for c in pai.winfo_children():
+            if c.winfo_class() in ("TCombobox", "TSpinbox", "Spinbox", "TScale", "Scale"):
+                c.bindtags(("CfgRola",) + tuple(c.bindtags()))
+            liga_rolagem(c)
 
     def tab(titulo, grupo=None):
         """Aba com rolagem. Com 'grupo', a aba vira uma sub-aba dentro de um grupo (menos abas na janela)."""
@@ -216,10 +244,7 @@ def abrir(app):
         f.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
         cv.bind("<Configure>", lambda e: cv.itemconfigure(jan, width=e.width))
 
-        def roda(e):
-            if ext.winfo_ismapped() and cv.bbox("all") and cv.bbox("all")[3] > cv.winfo_height():
-                cv.yview_scroll(-1 * (e.delta // 120) if e.delta else (1 if e.num == 5 else -1), "units")
-        w.bind_all("<MouseWheel>", roda, add="+")
+        abas.append((ext, cv))
         pai.add(ext, text=titulo)
         return f
 
@@ -1112,6 +1137,8 @@ def abrir(app):
         n["gerar_relatorio_no_fim"] = bool(V["fim"].get())
         n["senha_config"] = V["senha"].get()
         return n
+
+    liga_rolagem(w)
 
     def salvar():
         try:

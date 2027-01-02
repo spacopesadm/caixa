@@ -211,3 +211,9 @@ VERSÃO 42 - ABERTURA, CONFERÊNCIAS POR HORÁRIO, LIXO E ENGRENAGEM
 - Se marcar sem querer, aparece "Desfazer: ..." no canto do cartão por 10 minutos.
 - Novo lembrete TIRAR O LIXO às 17:30, só na terça, quinta e sábado (o lixeiro passa às 19h, sábado às vezes às 18h). Em Configurações > Maquininha dá para escolher os dias de qualquer lembrete: HH:MM | nome | texto | ter, qui, sáb (sem dias = todos os dias).
 - O botão Configurações agora é uma ENGRENAGEM no rodapé, à direita.
+
+VERSÃO 43
+- Configurações: a rolagem do mouse agora funciona em todas as abas (inclusive com o mouse sobre campos de escolha e números, que antes "seguravam" a rolagem e mudavam o valor sem querer).
+- Tela inicial mais compacta (relógio, cartões, listas e botões menores e mais juntos).
+- Lembretes (maquininha, lixo etc.): o botão "Feito" só libera no horário; antes disso aparece "libera às HH:MM" e não marca.
+- Aviso de tirar o lixo (ter, qui e sáb às 17:30): agora avisa também em dia de expediente curto/depois do fechamento, e a janela se atualiza sozinha na virada do dia.
