@@ -158,6 +158,7 @@ DEFAULT_CONFIG = {
         ["10:15", "Carregar a maquininha", "Confira a bateria da maquininha e, se precisar, coloque para carregar"],
         ["14:30", "Carregar a maquininha", "Maquininha com bateria? Aproveite um tempo livre e coloque para carregar"],
         ["18:30", "Maquininha para carregar", "Antes de fechar: deixe a maquininha carregando para amanhã"],
+        ["17:30", "Tirar o lixo", "O lixeiro passa às 19h (sábado às vezes às 18h): leve o lixo para fora", [1, 3, 5]],
     ],
     "mensagens_alegres": [
         "Boa! Mais uma conferência em dia.",
@@ -363,6 +364,16 @@ def load_config():
             cfg["pin_lider"] = "885682"
         if raw:
             save_json(CONFIG_FILE, cfg)
+    if migrar_config(cfg) and raw:
+        save_json(CONFIG_FILE, cfg)
+    if not raw.get("mig_lixo_v1"):           # lembrete do lixo (terça, quinta e sábado): entra uma vez só; se apagarem, não volta
+        cfg["mig_lixo_v1"] = True
+        if raw and not any("lixo" in str(r[1]).lower() for r in cfg.get("lembretes_fixos", []) if len(r) > 1):
+            usados = {str(r[0]).strip() for r in cfg.get("lembretes_fixos", [])}
+            hora = next((h for h in ("17:30", "17:31", "17:29", "17:32") if h not in usados), "17:33")
+            cfg.setdefault("lembretes_fixos", []).append([hora, "Tirar o lixo", "O lixeiro passa às 19h (sábado às vezes às 18h): leve o lixo para fora", [1, 3, 5]])
+        if raw:
+            save_json(CONFIG_FILE, cfg)
     if raw.get("versao_pontos", 1) < 2:      # sistema de pontos antigo (valores altos e combo): troca pelo novo
         for k in ("pontos_no_prazo", "pontos_atraso_leve", "pontos_atrasado", "bonus_combo_max", "bonus_dia_completo",
                   "meta_semana_pontos", "penalidade_pontos", "penalidade_max_por_tarefa", "penalidade_nao_feito",
@@ -377,6 +388,21 @@ def load_config():
     if not os.path.exists(CONFIG_FILE):
         save_json(CONFIG_FILE, cfg)
     return cfg
+
+
+def migrar_config(cfg):
+    """Ajusta configurações salvas por versões antigas, sem o usuário precisar fazer nada. Pode rodar várias vezes."""
+    mudou = False
+    # "Limpar caixa" + "Tirar poeira do caixa" viram uma tarefa só
+    lista = cfg.get("ao_chegar") or []
+    ip = [i for i, r in enumerate(lista) if "poeira" in str(r[1]).lower()]
+    il = [i for i, r in enumerate(lista) if re.search(r"limpar\s+(o\s+|a\s+)?(caixa|balc)", str(r[1]).lower())]
+    if ip and il and ip[0] != il[0]:
+        lista[il[0]] = [lista[il[0]][0], "Limpar o caixa e tirar a poeira"]
+        del lista[ip[0]]
+        cfg["ao_chegar"] = lista
+        mudou = True
+    return mudou
 
 
 def today():
@@ -421,11 +447,44 @@ def ago_txt(seconds):
     return "%d h %02d min" % (n // 60, n % 60)
 
 
-def lembretes_cfg(cfg):
-    """Lembretes fixos: (id, minuto, nome com hora, texto do aviso, nome curto)."""
+DIAS_ABREV = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+
+
+def dias_de_texto(txt):
+    """'ter, qui, sáb' -> [1, 3, 5]. Vazio ou 'todos' -> [] (todos os dias)."""
+    import unicodedata
+    base = "".join(c for c in unicodedata.normalize("NFD", str(txt or "").lower()) if unicodedata.category(c) != "Mn")
+    out = []
+    for w in re.findall(r"[a-z]+", base):
+        for i, ab in enumerate(["seg", "ter", "qua", "qui", "sex", "sab", "dom"]):
+            if w.startswith(ab) and i not in out:
+                out.append(i)
+    return sorted(out)
+
+
+def dias_para_texto(dias):
+    return ", ".join(DIAS_ABREV[i] for i in sorted(dias or []) if 0 <= int(i) <= 6)
+
+
+def lembrete_vale(row, data=None):
+    """Lembrete com 4ª coluna de dias (ex.: [1, 3, 5]) só vale nesses dias da semana (0 = segunda)."""
+    try:
+        dias = row[3] if len(row) > 3 else None
+    except Exception:
+        return True
+    if not dias:
+        return True
+    data = data or dt.date.today()
+    return data.weekday() in [int(x) for x in dias]
+
+
+def lembretes_cfg(cfg, data=None):
+    """Lembretes fixos de HOJE: (id, minuto, nome com hora, texto do aviso, nome curto)."""
     out = []
     for row in cfg.get("lembretes_fixos", []):
         try:
+            if not lembrete_vale(row, data):
+                continue
             hora, nome, texto = (list(row) + ["", ""])[:3]
             hora = hora.strip()
             out.append(("lem" + hora.replace(":", ""), hm_to_min(hora), "%s (%s)" % (nome, hora), texto or nome, nome))
@@ -1030,6 +1089,7 @@ class App:
         novo = dict(self.cfg)
         novo.update({k: v for k, v in dados.items() if k not in self.CFG_LOCAIS})
         novo["cfg_rev"] = rev
+        migrar_config(novo)
         self.apply_config(novo, remoto=True)
 
     def minha_vez_relatorio(self):
@@ -1705,12 +1765,12 @@ class App:
         if m % 10 == 0:
             self.process_envios()
         if m == a[0] and self.once("open"):
-            self.notify("Bom dia", "Hora de abrir: comece pelo checklist de ao chegar")
+            self.notify("Bom dia", "Hora de abrir: comece pelo checklist da abertura")
         for off in (40, 75):
             if m == a[0] + off and ph == "am":
                 n = sum(1 for i, _ in self.cfg["ao_chegar"] if not self.state["am"].get(i))
                 if n and self.once("am%d" % off):
-                    self.add_pending("am", "Ao chegar", "Faltam %d %s do checklist de abertura" % (n, "itens" if n > 1 else "item"),
+                    self.add_pending("am", "Abertura", "Faltam %d %s do checklist de abertura" % (n, "itens" if n > 1 else "item"),
                                      "am", None, a[1])
         if m == a[1] - 5 and self.once("prel"):
             self.notify("Quase hora do almoço", "Confira o caixa antes de sair")
@@ -1721,7 +1781,7 @@ class App:
             self.notify("Almoço", "Bom almoço! Volta às %s" % self.cfg["tarde_horario"][0], "banner", 7000)
         # caixa de hora em hora (também pega quem abre o app no meio da hora)
         for h in self.cfg["horas_caixa"]:
-            if h * 60 <= m < h * 60 + 60 and ph == "pm" and not self.state["cx"].get(str(h)):
+            if h * 60 <= m < h * 60 + 60 and ph in ("am", "pm") and not self.state["cx"].get(str(h)):
                 if self.once("cx%d" % h):
                     txt = ("De volta do almoço! Confira o caixa das %dh" % h) if h * 60 == p[0] \
                         else "Hora de conferir o caixa das %dh" % h
@@ -2119,7 +2179,7 @@ class App:
         pts, combo, pen = (aw if aw else (None, 0, 0))
         if kind == "am":
             if all(self.state["am"].get(i) for i, _ in self.cfg["ao_chegar"]) and self.once("am_ok"):
-                self.cheer("Ao chegar", "Abertura completa! Que o dia seja ótimo.", pts, combo, pen)
+                self.cheer("Abertura", "Abertura completa! Que o dia seja ótimo.", pts, combo, pen)
         else:
             self.cheer(self.task_name(kind, arg), None, pts, combo, pen)
         done, total = self.counts()
@@ -3846,8 +3906,8 @@ class App:
         g.pack(padx=24, pady=4, anchor="w")
         ao, ta = s.get("ao_chegar") or ["09:00", "10:30"], s.get("tarde") or ["13:00", "19:00"]
         campos = {}
-        for r, (rot, k, val) in enumerate([("Ao chegar: começa", "a0", ao[0]), ("Ao chegar: termina", "a1", ao[1]),
-                                           ("Tarde: começa", "p0", ta[0]), ("Fecha às", "p1", ta[1])]):
+        for r, (rot, k, val) in enumerate([("Abertura: começa", "a0", ao[0]), ("Abertura: termina", "a1", ao[1]),
+                                           ("Expediente: volta do almoço", "p0", ta[0]), ("Fecha às", "p1", ta[1])]):
             tk.Label(g, text=rot, bg=BG, font=(FONT, 11)).grid(row=r, column=0, sticky="w", pady=3)
             campos[k] = tk.StringVar(value=val)
             tk.Entry(g, textvariable=campos[k], width=8, font=(FONT, 12)).grid(row=r, column=1, padx=12)
@@ -4141,7 +4201,7 @@ class App:
         # cartão 3: botões em coluna
         c_bt = tk.Frame(topc, bg=PAPER)
         ptop.add(c_bt)
-        for txt, cmd in (("Relatório do dia", self.generate_report), ("Configurações", self.open_settings), ("Horário de hoje", self.open_hoje)):
+        for txt, cmd in (("Relatório do dia", self.generate_report), ("Horário de hoje", self.open_hoje)):
             botao(c_bt, txt, cmd, "roxo", font=(FONT, 10, "bold"), pady=6, raio=14).pack(fill="x", pady=(0, 6))
         W["btn_emp"] = botao(c_bt, "Troca de funcionário", self.open_switch, "roxo", font=(FONT, 10, "bold"), pady=6, raio=14)
         W["btn_emp"].pack(fill="x")
@@ -4160,6 +4220,8 @@ class App:
         W["prog"].pack(side="left")
         W["week"] = tk.Label(linha, text="", font=(FONT, 9), bg=solido, fg=fundo_txt, anchor="w")
         W["week"].pack(side="left", padx=(14, 0))
+        W["gear"] = tema.Engrenagem(linha, self.open_settings, cor=fundo_txt, fundo=solido)
+        W["gear"].pack(side="right", padx=(10, 0))
         W["stats"] = tk.Label(linha, text="", font=(FONT, 9), bg=solido, fg=fundo_txt, anchor="e")
         W["stats"].pack(side="right")
 
@@ -4231,6 +4293,7 @@ class App:
                             wd.configure(bg=m)
                         for k in ("prog", "week", "stats"):
                             W[k].configure(bg=m, fg=txt)
+                        W["gear"].recolorir(m, txt)
                         W["dbar"].configure(bg=tema.mistura(m, "#FFFFFF", 0.35) if not esc else "#3A455C")
                         sb_ = tema.mistura(m, "#000000", 0.20 if not esc else 0.45)
                         bd_ = tema.mistura(m, "#FFFFFF", 0.55) if not esc else "#46526A"
@@ -4250,16 +4313,19 @@ class App:
         w.bind("<Button-4>", wheel)
         w.bind("<Button-5>", wheel)
 
-        def section(title, hours, cor=PINK):
+        def section(title, hours, cor=PINK, chave=None):
             f, corpo = cartao(cv)
             pila.add(f)
             hdr = tk.Frame(corpo, bg=PAPER)
             hdr.pack(fill="x", padx=4, pady=(0, 3))
             tk.Label(hdr, text=title, font=(FONT, 11, "bold"), bg=PAPER, fg=INK).pack(side="left")
-            tk.Label(hdr, text=hours, font=(FONT, 9), bg=SOFT, fg=GREY, padx=9, pady=1).pack(side="left", padx=10)
+            lh = tk.Label(hdr, text=hours, font=(FONT, 9), bg=SOFT, fg=GREY, padx=9, pady=1)
+            lh.pack(side="left", padx=10)
+            if chave:
+                W[chave] = lh
             return corpo
         a, p = self.cfg["ao_chegar_horario"], self.cfg["tarde_horario"]
-        fa = section("Ao chegar", "%s – %s" % tuple(a), ORANGE)
+        fa = section("Abertura", "%s – %s" % tuple(a), ORANGE)
         grade = tk.Frame(fa, bg=PAPER)
         grade.pack(fill="x", padx=4, pady=(0, 2))
         grade.columnconfigure(0, weight=1, uniform="ac")
@@ -4270,18 +4336,23 @@ class App:
                        command=lambda i=iid, v=var: self.set_am(i, v.get())).grid(row=n_ // 2, column=n_ % 2, sticky="we", padx=2)
             W["am"][iid] = var
 
-        fp = section("Tarde", "%s – %s" % tuple(p), BLUE)
+        # Conferências: um cartão só, sem separar manhã e tarde. Só aparece o que está na hora; o que foi feito some e fica a próxima, com o horário.
+        fp = section("Conferências", self.texto_faixa_conf(), BLUE, "conf_hdr")
         chips = tk.Frame(fp, bg=PAPER)
-        chips.pack(fill="x", padx=4, pady=(0, 6))
+        chips.pack(fill="x", padx=4, pady=(0, 2))
         tk.Label(chips, text="Caixa", font=(FONT, 9), bg=PAPER, fg=GREY).pack(side="left", padx=(0, 6))
+        W["cx_fim"] = tk.Label(chips, text="", font=(FONT, 9), bg=PAPER, fg=GREEN)
         for hh in self.cfg["horas_caixa"]:
             b = tema.Pilula(chips, text="", font=(FONT, 8, "bold"), minw=70, pady=3, padx=8, raio=10, fundo=PAPER,
                             command=lambda hh=hh: self.toggle_cx(hh))
-            b.pack(side="left", padx=(0, 4))
-            W["cx"][hh] = b
+            W["cx"][hh] = b                       # quem aparece é decidido no refresh()
+        W["cx_chips"] = chips
+        W["cx_sig"] = None
+        rows_conf = tk.Frame(fp, bg=PAPER)
+        rows_conf.pack(fill="x")
+        W["conf_row"], W["conf_ordem"], W["conf_sig"] = {}, [], None
         for cid, name, note in self.cfg["conferencias"]:
-            row = tk.Frame(fp, bg=PAPER)
-            row.pack(fill="x", padx=4, pady=2)
+            row = tk.Frame(rows_conf, bg=PAPER)
             lf = tk.Frame(row, bg=PAPER)
             lf.pack(side="left", fill="x", expand=True)
             l1 = tk.Frame(lf, bg=PAPER)
@@ -4293,6 +4364,15 @@ class App:
                 tk.Label(lf, text=note, font=(FONT, 8), bg=PAPER, fg="#8A96A6", anchor="w", wraplength=420, justify="left").pack(fill="x")
             botao(row, "Conferi", lambda c=cid: self.set_conf(c), "azul", font=(FONT, 9, "bold"), padx=12, pady=3, raio=10).pack(side="right")
             W["conf"][cid] = st
+            W["conf_row"][cid] = row
+            W["conf_ordem"].append(cid)
+        foot = tk.Frame(fp, bg=PAPER)
+        foot.pack(fill="x", padx=4, pady=(4, 0))
+        W["conf_prox"] = tk.Label(foot, text="", font=(FONT, 9), bg=PAPER, fg=GREY, anchor="w")
+        W["conf_prox"].pack(side="left")
+        W["desf"] = tk.Label(foot, text="", font=(FONT, 8, "underline"), bg=PAPER, fg=GREY, cursor="hand2")
+        W["desf"].bind("<Button-1>", lambda e: self.desfazer_ultima())
+        W["desf_pai"] = foot
 
         lems = lembretes_cfg(self.cfg)
         if lems:
@@ -4312,6 +4392,52 @@ class App:
         tema.polir(w)
         self.refresh()
 
+    def texto_faixa_conf(self):
+        a, p = self.ranges()
+        ini = min([p[0]] + [int(h) * 60 for h in self.cfg["horas_caixa"]])
+        return "%02d:%02d – %02d:%02d" % (ini // 60, ini % 60, p[1] // 60, p[1] % 60)
+
+    def conf_visivel(self, cid, m):
+        """A conferência está na hora (ou atrasada)? Se acabou de ser feita, ou ainda não chegou a hora, fica escondida."""
+        if not self.day_open:
+            return False
+        q = self.pend.get("conf-" + str(cid))
+        if q:
+            return not self.p_done(q)
+        a, p = self.ranges()
+        if not self.state["last"].get(cid):
+            return m >= p[0] + 30
+        return self.is_stale(cid, m)
+
+    def conf_proxima(self, cid):
+        """Quando essa conferência volta a ser pedida (timestamp), ou None se não volta mais hoje."""
+        if not self.day_open:
+            return None
+        a, p = self.ranges()
+        last = self.state["last"].get(cid)
+        if last:
+            t = last + self.cfg["repetir_conferencia_minutos"] * 60
+        else:
+            t = dt.datetime.combine(dt.date.today(), dt.time()).timestamp() + (p[0] + 30) * 60
+        d = dt.datetime.fromtimestamp(t)
+        if d.date() != dt.date.today() or d.hour * 60 + d.minute >= p[1]:
+            return None
+        return t
+
+    def desfazer_ultima(self):
+        u = self.state.get("ult")
+        if not u or time.time() - u.get("ts", 0) > 600:
+            return
+        if u["k"] == "cx":
+            self.unrecord("cx", u["id"])
+            self.state["cx"][str(u["id"])] = 0
+        elif u["k"] == "conf":
+            self.unrecord("conf", u["id"])
+            self.state["last"][u["id"]] = u.get("prev") or 0
+        self.state["ult"] = None
+        self.save()
+        self.refresh()
+
     def set_am(self, iid, val):
         if val:
             self.record("am", iid, "lista")
@@ -4326,12 +4452,17 @@ class App:
 
     def toggle_cx(self, h):
         k = str(h)
+        agora = dt.datetime.now()
+        if not self.state["cx"].get(k) and int(h) * 60 > agora.hour * 60 + agora.minute:
+            self.show("Ainda não é a hora", "O caixa das %dh só pode ser conferido a partir das %02d:00." % (h, h), "tag", 6000, True)
+            return
         if self.state["cx"].get(k):
             self.unrecord("cx", h)
             self.state["cx"][k] = 0
         else:
             self.record("cx", h, "lista")
             self.state["cx"][k] = time.time()
+            self.state["ult"] = {"k": "cx", "id": k, "ts": time.time(), "nome": "Caixa das %dh" % h}
         self.save()
         self.refresh()
         if self.state["cx"].get(k):
@@ -4354,12 +4485,18 @@ class App:
         pid = "conf-%s" % cid
         espera = int(self.cfg.get("conferencia_espera_minutos", 30))
         ult = self.state["last"].get(cid) or 0
+        agora = dt.datetime.now()
+        if pid not in self.pend and not self.conf_visivel(cid, agora.hour * 60 + agora.minute):
+            prox = self.conf_proxima(cid)
+            self.show("Ainda não é a hora", "Essa conferência só vale a partir das %s." % (hm(prox) if prox else "próxima vez"), "tag", 6000, True)
+            return
         if pid not in self.pend and ult and time.time() - ult < espera * 60:
             falta = int(espera - (time.time() - ult) / 60.0) + 1
             self.show("Já conferido", "Essa conferência foi feita às %s. Só vale de novo daqui a uns %d min, ou quando o aviso aparecer."
                       % (dt.datetime.fromtimestamp(ult).strftime("%H:%M"), falta), "tag", 7000, True)
             return
         self.record("conf", cid, "lista")
+        self.state["ult"] = {"k": "conf", "id": cid, "ts": time.time(), "prev": ult, "nome": self.task_name("conf", cid)}
         self.state["last"][cid] = time.time()
         self.conf_gate_until = time.time() + self.cfg["intervalo_entre_conferencias_minutos"] * 60
         self.save()
@@ -4423,27 +4560,72 @@ class App:
         dias = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
         W["date"].config(text="CAIXA · %s%s, %d de %s" % (dias[d.weekday()], "-feira" if d.weekday() < 5 else "", d.day, meses[d.month - 1]))
         W["clock"].config(text=d.strftime("%H:%M"))
-        W["phase"].config(text={"pre": "Antes de abrir", "am": "Ao chegar", "lunch": "Almoço", "pm": "Tarde", "end": "Expediente encerrado", "closed": "Loja fechada hoje"}[ph])
+        W["phase"].config(text={"pre": "Antes de abrir", "am": "Abertura", "lunch": "Almoço", "pm": "Expediente", "end": "Expediente encerrado", "closed": "Loja fechada hoje"}[ph])
         for iid, var in W["am"].items():
             var.set(bool(self.state["am"].get(iid)))
-        for h, b in W["cx"].items():
-            ts = self.state["cx"].get(str(h))
-            if ts:
-                b.config(text="%dh · %s" % (h, hm(ts)), bg=GREEN, fg="#FFFFFF")
-            elif ph == "pm" and h * 60 <= m < h * 60 + 60:
-                b.config(text="%dh · conferir" % h, bg=PINK, fg="#FFFFFF")
-            elif ph in ("pm", "end") and m >= h * 60 + 60:
+        # Conferências: some o que foi feito; aparece só o que está na hora, e a próxima com o horário
+        if W.get("conf_hdr") is not None:
+            W["conf_hdr"].config(text=self.texto_faixa_conf())
+        vis, proximo = [], None
+        for h in sorted(W["cx"]):
+            b = W["cx"][h]
+            if self.state["cx"].get(str(h)) or not self.day_open:
+                continue
+            if m >= h * 60 + 60:
                 b.config(text="%dh · faltou" % h, bg="#FFF1DD", fg="#B25E00")
-            else:
-                b.config(text="%dh" % h, bg="#E9EDF2", fg=GREY)
-        for cid, lbl in W["conf"].items():
+                vis.append(h)
+            elif m >= h * 60:
+                b.config(text="%dh · conferir" % h, bg=PINK, fg="#FFFFFF")
+                vis.append(h)
+            elif proximo is None:
+                proximo = h
+                b.config(text="%dh · libera às %02d:00" % (h, h), bg="#E9EDF2", fg=GREY)
+                vis.append(h)
+        chave = (tuple(vis), self.day_open)
+        if chave != W.get("cx_sig"):
+            W["cx_sig"] = chave
+            for b in W["cx"].values():
+                b.pack_forget()
+            for h in vis:
+                W["cx"][h].pack(side="left", padx=(0, 4))
+            W["cx_fim"].pack_forget()
+            if not vis and self.day_open:
+                W["cx_fim"].config(text="tudo conferido por hoje")
+                W["cx_fim"].pack(side="left")
+        visc = [cid for cid in W["conf_ordem"] if self.conf_visivel(cid, m)]
+        if tuple(visc) != W.get("conf_sig"):
+            W["conf_sig"] = tuple(visc)
+            for r in W["conf_row"].values():
+                r.pack_forget()
+            for cid in W["conf_ordem"]:
+                if cid in visc:
+                    W["conf_row"][cid].pack(fill="x", padx=4, pady=2)
+        for cid in visc:
             last = self.state["last"].get(cid)
             if last:
-                t = "última às %s · há %s" % (hm(last), ago_txt(time.time() - last))
+                W["conf"][cid].config(text="última às %s · há %s · conferir de novo" % (hm(last), ago_txt(time.time() - last)), fg="#B25E00")
             else:
-                t = "ainda não conferido hoje" if ph in ("pm", "end") else "conferir a partir de %s" % self.cfg["tarde_horario"][0]
-            stale = ph == "pm" and self.is_stale(cid, m)
-            lbl.config(text=t + (" · conferir de novo" if stale and last else ""), fg="#B25E00" if stale else GREY)
+                W["conf"][cid].config(text="ainda não conferido hoje", fg="#B25E00")
+        futuros = []
+        for cid, nome, *_ in self.cfg["conferencias"]:
+            if cid not in visc:
+                t = self.conf_proxima(cid)
+                if t:
+                    futuros.append((t, nome))
+        if futuros:
+            t, nome = min(futuros)
+            W["conf_prox"].config(text="Próxima: %s às %s" % (nome, hm(t)))
+        elif not visc and self.day_open:
+            W["conf_prox"].config(text="Conferências de hoje concluídas")
+        else:
+            W["conf_prox"].config(text="")
+        u = self.state.get("ult")
+        if u and time.time() - u.get("ts", 0) <= 600:
+            W["desf"].config(text="Desfazer: %s" % u.get("nome", ""))
+            if not W["desf"].winfo_ismapped():
+                W["desf"].pack(side="right")
+        elif W["desf"].winfo_ismapped():
+            W["desf"].pack_forget()
         for lid, mn, nome, texto, curto in lembretes_cfg(self.cfg):
             lbl, bt = W["lem"].get(lid), W["lem_btn"].get(lid)
             if lbl is None:

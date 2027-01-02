@@ -34,6 +34,8 @@ def lembretes(cfg):
     out = []
     for row in cfg.get("lembretes_fixos", []):
         try:
+            if len(row) > 3 and row[3] and dt.date.today().weekday() not in [int(x) for x in row[3]]:
+                continue
             hora, nome = row[0].strip(), row[1]
             out.append(("lem" + hora.replace(":", ""), _to_min(hora), "%s (%s)" % (nome, hora)))
         except Exception:

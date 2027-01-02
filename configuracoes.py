@@ -20,14 +20,14 @@ MAX_EXC = 8
 
 # (chave, nome, explicação, existe aviso no celular?) -> config: av_pc_<chave> e av_cel_<chave>
 TIPOS_AVISO = [
-    ("tarefas", "Tarefas do caixa", "ao chegar, caixa de hora em hora, conferências e lembretes fixos (e quando ficam atrasados)", True),
+    ("tarefas", "Tarefas do caixa", "abertura, caixa de hora em hora, conferências e lembretes fixos (e quando ficam atrasados)", True),
     ("agenda", "Entregas e lembretes da agenda", "entrega, condicional, vem buscar, lembretes de cliente e pedidos dos vendedores", True),
     ("horarios", "Horários e resumo do dia", "bom dia, almoço de cada funcionária, fim do expediente e dia completo", True),
     ("frases", "Frases e comemorações", "frases durante o atendimento, \"Concluído\" e \"Dia completo!\"", False),
 ]
 
 LISTAS = [
-    ("ao_chegar", "Tarefas de ao chegar (uma por linha)"),
+    ("ao_chegar", "Tarefas da abertura (uma por linha)"),
     ("conferencias", "Conferências do dia (nome | observação opcional)"),
     ("durante_atendimento", "Avisos durante o atendimento"),
     ("quando_livre", "Avisos para quando estiver livre"),
@@ -103,6 +103,26 @@ def _turno(nome, texto):
 
 def _linhas(txt):
     return [x.strip() for x in txt.replace("\r", "").split("\n") if x.strip()]
+
+
+_ABREV = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+
+
+def caixa_dias(dias):
+    """[1, 3, 5] -> 'ter, qui, sáb'"""
+    return ", ".join(_ABREV[int(i)] for i in sorted(dias) if 0 <= int(i) <= 6)
+
+
+def caixa_dias_de(txt):
+    """'ter, qui, sáb' -> [1, 3, 5]; não entendeu nada -> []"""
+    import unicodedata
+    base = "".join(c for c in unicodedata.normalize("NFD", str(txt or "").lower()) if unicodedata.category(c) != "Mn")
+    out = []
+    for w in re.findall(r"[a-z]+", base):
+        for i, ab in enumerate(["seg", "ter", "qua", "qui", "sex", "sab", "dom"]):
+            if w.startswith(ab) and i not in out:
+                out.append(i)
+    return sorted(out)
 
 
 def abrir(app):
@@ -441,8 +461,9 @@ def abrir(app):
     # ---------------- Maquininha e lembretes
     t3 = tab("Maquininha", "Avisos e frases")
     ttk.Label(t3, text="Lembretes por horário", font=(FONT, 11, "bold")).grid(row=0, column=0, sticky="w")
-    ttk.Label(t3, text="Um por linha, neste formato:   HH:MM | nome curto | texto do aviso\n"
+    ttk.Label(t3, text="Um por linha, neste formato:   HH:MM | nome curto | texto do aviso | dias (opcional)\n"
                        "Exemplo:   10:15 | Carregar a maquininha | Confira a bateria e coloque para carregar\n"
+                       "Só em alguns dias:   17:30 | Tirar o lixo | Leve o lixo para fora | ter, qui, sáb   (sem dias = todos os dias)\n"
                        "Cada lembrete fica pendente e aparece cada vez mais chamativo até ser marcado como feito.",
               foreground=GREY, wraplength=620, justify="left").grid(row=1, column=0, sticky="w", pady=(2, 8))
     t3.rowconfigure(2, weight=1)
@@ -455,7 +476,8 @@ def abrir(app):
     tx_lem.configure(yscrollcommand=sb3.set)
     tx_lem.grid(row=0, column=0, sticky="nsew")
     sb3.grid(row=0, column=1, sticky="ns")
-    tx_lem.insert("1.0", "\n".join(" | ".join(r) for r in cfg.get("lembretes_fixos", [])))
+    tx_lem.insert("1.0", "\n".join(" | ".join([str(x) for x in r[:3]] + ([caixa_dias(r[3])] if len(r) > 3 and r[3] else []))
+                                   for r in cfg.get("lembretes_fixos", [])))
 
     # ---------------- Frases e tarefas
     t4 = tab("Frases", "Avisos e frases")
@@ -492,7 +514,7 @@ def abrir(app):
         tx_l.delete("1.0", "end")
         tx_l.insert("1.0", buf[novo])
     cb.bind("<<ComboboxSelected>>", trocar)
-    ttk.Label(t4, text="Dica: mudar o nome de uma tarefa de ao chegar ou conferência cria uma tarefa nova no dia. "
+    ttk.Label(t4, text="Dica: mudar o nome de uma tarefa da abertura ou conferência cria uma tarefa nova no dia. "
                        "Prefira mexer nisso antes do expediente.", foreground=GREY, wraplength=620,
               justify="left").grid(row=3, column=0, sticky="w", pady=(8, 0))
 
@@ -993,7 +1015,10 @@ def abrir(app):
                 raise ValueError("Maquininha, linha %d: use  HH:MM | nome | texto do aviso." % i)
             hora = _hm("Maquininha, linha %d" % i, partes[0])
             texto = partes[2] if len(partes) > 2 and partes[2] else partes[1]
-            lem.append([hora, partes[1], texto])
+            dias = caixa_dias_de(partes[3]) if len(partes) > 3 and partes[3] else []
+            if len(partes) > 3 and partes[3] and not dias and partes[3].strip().lower() not in ("todos", "todo dia", "todos os dias"):
+                raise ValueError("Maquininha, linha %d: não entendi os dias \"%s\". Use por exemplo: ter, qui, sáb." % (i, partes[3]))
+            lem.append([hora, partes[1], texto] + ([dias] if dias else []))
         n["lembretes_fixos"] = lem
 
         buf[atual["k"]] = tx_l.get("1.0", "end").rstrip("\n")

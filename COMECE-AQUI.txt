@@ -202,3 +202,12 @@ VERSÃO 41 - TELA DE AGENDAR MAIS LIMPA E COM ROLAGEM
 - O botão "Colar mensagem do WhatsApp" ficou ao lado de "O que é".
 - Pagamento em uma linha só (já está pago, forma, é presente). "Precisa de troco?" só aparece quando for dinheiro ainda não pago, e "Troco para quanto?" só quando precisa de troco. Vale também para "Vem buscar".
 - Caixas de escolha fixas agora são brancas (antes cinza), com borda azul no campo em uso; lista de sugestões de bairro e rua e o campo Observações com borda suave.
+
+VERSÃO 42 - ABERTURA, CONFERÊNCIAS POR HORÁRIO, LIXO E ENGRENAGEM
+- "Ao chegar" agora se chama ABERTURA. "Limpar caixa" e "Tirar poeira do caixa" viraram uma tarefa só ("Limpar o caixa e tirar a poeira"). Isso é ajustado sozinho nas configurações que você já tinha salvo.
+- Acabou a separação "manhã / tarde". O cartão de baixo agora é CONFERÊNCIAS, com a faixa do dia (ex.: 09:00 - 19:00). O caixa das 9h e 10h também avisa na abertura.
+- O que foi feito SOME da lista. Ficam só as conferências que estão na hora (ou atrasadas), o caixa atrasado (laranja) e o próximo caixa com o horário (ex.: "16h · libera às 16:00"). No rodapé do cartão aparece "Próxima: Conferir Pix às 16:44".
+- Não dá para concluir antes da hora: o caixa das 16h só pode ser marcado a partir das 16:00, e uma conferência só aparece (e só vale) quando chega a vez dela.
+- Se marcar sem querer, aparece "Desfazer: ..." no canto do cartão por 10 minutos.
+- Novo lembrete TIRAR O LIXO às 17:30, só na terça, quinta e sábado (o lixeiro passa às 19h, sábado às vezes às 18h). Em Configurações > Maquininha dá para escolher os dias de qualquer lembrete: HH:MM | nome | texto | ter, qui, sáb (sem dias = todos os dias).
+- O botão Configurações agora é uma ENGRENAGEM no rodapé, à direita.

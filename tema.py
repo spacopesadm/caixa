@@ -2,6 +2,7 @@
 """Aparência do Painel do Caixa: temas prontos, fundo em degradê e botões com efeito ao passar o mouse."""
 import base64
 import io
+import math
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -362,6 +363,43 @@ class Marca(tk.Canvas):
                              fill="#8A96A6" if on else self._fg)
         except Exception:
             pass
+
+
+class Engrenagem(tk.Canvas):
+    """Ícone de engrenagem (desenhado, sem depender de fonte) que funciona como botão."""
+
+    def __init__(self, pai, command=None, cor="#5B6878", fundo="#FFFFFF", tam=24, cor_hover="#6D28D9"):
+        super().__init__(pai, width=tam, height=tam, bg=fundo, highlightthickness=0, bd=0, cursor="hand2")
+        self._cmd, self._cor, self._fundo, self._tam, self._hov, self._sobre = command, cor, fundo, tam, cor_hover, False
+        self._desenha()
+        self.bind("<Enter>", lambda e: self._mov(True))
+        self.bind("<Leave>", lambda e: self._mov(False))
+        self.bind("<ButtonRelease-1>", lambda e: self._cmd() if self._cmd else None)
+
+    def _mov(self, v):
+        self._sobre = v
+        self._desenha()
+
+    def recolorir(self, fundo, cor):
+        self._fundo, self._cor = fundo, cor
+        tk.Canvas.configure(self, bg=fundo)
+        self._desenha()
+
+    def _desenha(self):
+        self.delete("all")
+        t = self._tam
+        cx = cy = t / 2.0
+        n, ro, ri = 8, t * 0.47, t * 0.34
+        hp = math.pi / n
+        pts = []
+        for i in range(n):
+            a = 2 * hp * i
+            for da, r in ((-0.80, ri), (-0.42, ro), (0.42, ro), (0.80, ri)):
+                pts += [cx + r * math.cos(a + da * hp), cy + r * math.sin(a + da * hp)]
+        cor = self._hov if self._sobre else self._cor
+        self.create_polygon(pts, fill=cor, outline=cor)
+        r0 = t * 0.15
+        self.create_oval(cx - r0, cy - r0, cx + r0, cy + r0, fill=self._fundo, outline=self._fundo)
 
 
 def botao_generico(pai, **kw):
